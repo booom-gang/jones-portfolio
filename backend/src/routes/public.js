@@ -28,7 +28,7 @@ router.get("/content", async (_req, res) => {
     Testimonial.find({ approved: true }).sort({ createdAt: -1 }).lean()
   ]);
   if (!settings) {
-    return res.status(503).json({ error: "Portfolio content has not been seeded yet." });
+    return res.status(503).json({ error: "Portfolio setup is incomplete. Sign in at /admin to add your site settings." });
   }
   res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
   return res.json({

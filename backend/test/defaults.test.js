@@ -1,22 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultProjects } from "../src/defaults.js";
+import { createInitialSettings } from "../src/defaults.js";
 import { validHttpsLink, validVideoUrl, validateTextArray } from "../src/validation.js";
 
-test("the public project seed contains exactly four ordered PDF cards", () => {
-  assert.deepEqual(defaultProjects.map((project) => project.title), [
-    "Inbox triage system",
-    "Calendar and travel management",
-    "Research brief",
-    "Client onboarding pack"
-  ]);
-  for (const project of defaultProjects) {
-    for (const line of [project.problem, project.whatIDid, project.result]) {
-      assert.ok(line.trim().split(/\s+/).length < 20, `${project.title}: "${line}" must stay under 20 words`);
-    }
-    assert.ok(project.sourceFile.toLowerCase().endsWith(".pdf"));
-    assert.ok(project.thumbnailFile.endsWith(".webp"));
+test("first-run admin settings leave personal and contact fields for the owner to fill", () => {
+  const settings = createInitialSettings();
+  for (const field of ["name", "positioning", "email", "linkedin", "booking", "seoTitle", "seoDescription", "about"]) {
+    assert.equal(settings[field], "");
   }
+  assert.ok(settings.tools.length > 0);
+  assert.ok(settings.onboardingSteps.length > 0);
 });
 
 test("admin link validation accepts HTTPS and placeholders but rejects unsafe protocols", () => {

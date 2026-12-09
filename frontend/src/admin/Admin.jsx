@@ -130,7 +130,7 @@ function Login({ onLogin, error, setError }) {
       <form className="admin-login" onSubmit={submit}>
         <p className="eyebrow">Private area</p>
         <h1>Admin sign in</h1>
-        <p>Use the admin account configured for this site.</p>
+        <p>Use the admin email and password configured in Render. The first admin account is created automatically.</p>
         <label className="admin-field"><span>Email</span><input type="email" name="email" autoComplete="username" required maxLength="254" /></label>
         <label className="admin-field"><span>Password</span><input type="password" name="password" autoComplete="current-password" required maxLength="200" /></label>
         {error && <p className="admin-error" role="alert">{error}</p>}
@@ -255,7 +255,7 @@ function SettingsPanel({ initial, onSave }) {
         <Field label="About me" value={settings.about} error={errors.about} onChange={(value) => update("about", value)} multiline maxLength={1500} required />
       </div>
       <div className="admin-subsection">
-        <h3>Intro video file (optional)</h3>
+        <h3>Intro video (optional)</h3>
         <p>For a self-hosted video, upload MP4, WebM, or MOV up to 250 MB. It uploads directly to private storage; YouTube, Vimeo, and Loom links remain available above.</p>
         <label className="file-picker">Choose a video<input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" disabled={videoBusy} onChange={(event) => uploadIntroVideo(event.target.files?.[0])} /></label>
         {settings.videoFileId && (
@@ -267,7 +267,7 @@ function SettingsPanel({ initial, onSave }) {
         {videoBusy && <p role="status">Uploading video directly to storage…</p>}
       </div>
       <div className="admin-subsection">
-        <h3>Headshot</h3>
+        <h3>Headshot image</h3>
         <div className="upload-row">
           {(headshotPreview || settings.headshotFileId) && <img className="admin-headshot-preview" src={headshotPreview || `/api/files/${settings.headshotFileId}`} alt="Headshot preview" />}
           <label className="file-picker">Choose JPG, PNG, or WebP (1 MB max)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => uploadHeadshot(event.target.files?.[0])} /></label>
@@ -336,6 +336,7 @@ function TextSettingsPanel({ initial, onSave }) {
 
 function ServicesPanel() {
   const [services, setServices] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState(emptyService);
   const [editing, setEditing] = useState("");
   const [error, setError] = useState("");
@@ -343,6 +344,7 @@ function ServicesPanel() {
   async function refresh() {
     const data = await apiRequest("/api/admin/services");
     setServices(data.services);
+    setLoaded(true);
   }
   useEffect(() => { refresh().catch((requestError) => setError(requestError.message)); }, []);
 
@@ -381,6 +383,7 @@ function ServicesPanel() {
   return (
     <div className="admin-form">
       <div className="admin-form-heading"><div><h2>Services</h2><p>Edit the six outcomes shown on the public page.</p></div></div>
+      {loaded && services.length === 0 && <p className="admin-empty">No services yet. Add each public service using the form below.</p>}
       <div className="admin-list">
         {services.map((service, index) => (
           <article className="admin-list-row" key={service._id}>
@@ -411,6 +414,7 @@ function ServicesPanel() {
 
 function ProjectsPanel() {
   const [projects, setProjects] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState(emptyProject);
   const [editing, setEditing] = useState("");
   const [pdf, setPdf] = useState(null);
@@ -421,6 +425,7 @@ function ProjectsPanel() {
   async function refresh() {
     const data = await apiRequest("/api/admin/projects");
     setProjects(data.projects);
+    setLoaded(true);
   }
   useEffect(() => { refresh().catch((requestError) => setError(requestError.message)); }, []);
 
@@ -494,6 +499,7 @@ function ProjectsPanel() {
   return (
     <div className="admin-form">
       <div className="admin-form-heading"><div><h2>Sample projects</h2><p>Add, edit, reorder, and show or hide fictional project cards.</p></div></div>
+      {loaded && projects.length === 0 && <p className="admin-empty">No project cards yet. Add a title and summary, then upload the project PDF and thumbnail below.</p>}
       <div className="admin-list">
         {projects.map((project, index) => (
           <article className="admin-list-row" key={project._id}>
@@ -517,8 +523,8 @@ function ProjectsPanel() {
           <Field label="Result" value={form.result} onChange={(result) => setForm({ ...form, result })} multiline maxLength={300} required />
         </div>
         <div className="admin-form-grid">
-          <label className="admin-field"><span>PDF (10 MB max)</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] || null)} />{form.pdfFileId && <small>Existing PDF attached</small>}</label>
-          <label className="admin-field"><span>Thumbnail (1 MB max)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setThumbnail(event.target.files?.[0] || null)} />{form.thumbnailFileId && <small>Existing thumbnail attached</small>}</label>
+          <label className="admin-field"><span>Project PDF (10 MB max)</span><input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] || null)} />{form.pdfFileId && <small>Existing project PDF attached</small>}</label>
+          <label className="admin-field"><span>Project thumbnail image (1 MB max)</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setThumbnail(event.target.files?.[0] || null)} />{form.thumbnailFileId && <small>Existing thumbnail attached</small>}</label>
         </div>
         <label className="admin-checkbox"><input type="checkbox" checked={form.visible} onChange={(event) => setForm({ ...form, visible: event.target.checked })} /><span>Show this card on the public site (requires a PDF and thumbnail)</span></label>
         {error && <p className="admin-error" role="alert">{error}</p>}
@@ -718,11 +724,15 @@ export default function Admin() {
   const { admin, setAdmin, checking, error: sessionError, setError } = useAdminSession();
   const [activeTab, setActiveTab] = useState(tabs[0]);
   const [settings, setSettings] = useState(null);
+  const [settingsConfigured, setSettingsConfigured] = useState(false);
   const [settingsError, setSettingsError] = useState("");
   useEffect(() => {
     if (!admin) return;
     apiRequest("/api/admin/settings")
-      .then(({ settings: value }) => setSettings(value))
+      .then(({ settings: value, configured }) => {
+        setSettings(value);
+        setSettingsConfigured(configured);
+      })
       .catch((requestError) => setSettingsError(requestError.message));
   }, [admin]);
 
@@ -751,8 +761,12 @@ export default function Admin() {
           {tabs.map((tab) => <button type="button" className={tab === activeTab ? "active" : ""} onClick={() => setActiveTab(tab)} key={tab}>{tab}</button>)}
         </nav>
         <section className="admin-content">
+          {!settingsConfigured && !settingsError && <div className="admin-empty" role="status">
+            <strong>First-time setup</strong>
+            <p>Start in Site settings and save your details. Add your headshot and intro video there; add each project PDF and thumbnail under Projects. Services and the remaining copy have their own sections.</p>
+          </div>}
           {settingsError && <p className="admin-error" role="alert">{settingsError}</p>}
-          {activeTab === "Site settings" && settings && <SettingsPanel initial={settings} onSave={setSettings} />}
+          {activeTab === "Site settings" && settings && <SettingsPanel initial={settings} onSave={(value) => { setSettings(value); setSettingsConfigured(true); }} />}
           {activeTab === "Services" && <ServicesPanel />}
           {activeTab === "How I work" && settings && <TextSettingsPanel initial={settings} onSave={setSettings} />}
           {activeTab === "Projects" && <ProjectsPanel />}

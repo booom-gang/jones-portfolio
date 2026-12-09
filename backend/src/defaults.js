@@ -52,54 +52,16 @@ export const defaultSettings = {
   about: "I am [Full name], based in [location] and working in East Africa Time (UTC+3). I am building my executive virtual assistant practice for [client type]. My support focuses on inbox, calendar, travel, meeting preparation, research, and organized documents. I offer a paid two-week trial at [price or Contact for rate] so you can assess the fit before deciding on ongoing support."
 };
 
-export const defaultServices = [
-  { title: "Inbox management", outcome: "Open a sorted inbox with priorities, drafts, and follow-ups clearly identified.", icon: "mail", order: 0 },
-  { title: "Calendar and scheduling", outcome: "Use a workable calendar with clear time zones, buffers, and protected blocks.", icon: "calendar", order: 1 },
-  { title: "Travel planning", outcome: "Keep travel options, decisions, and the final itinerary together in one place.", icon: "plane", order: 2 },
-  { title: "Meeting prep and minutes", outcome: "Go into meetings prepared and leave with documented decisions and actions.", icon: "notes", order: 3 },
-  { title: "Research briefs", outcome: "Review a concise brief with sources, caveats, and the decision clearly stated.", icon: "search", order: 4 },
-  { title: "Process and document organization", outcome: "Find the current file, owner, and next step without hunting through folders.", icon: "folder", order: 5 }
-];
-
-export const defaultProjects = [
-  {
-    slug: "inbox-triage-system",
-    title: "Inbox triage system",
-    sourceFile: "inbox triage and email management.pdf",
-    thumbnailFile: "thumbnails/inbox-triage-system.webp",
-    problem: "An executive inbox needed clear priorities, decisions, follow-ups, and draft replies.",
-    whatIDid: "Grouped messages into labels, drafted replies, and prepared reusable templates and a daily digest.",
-    result: "Produced a categorized inbox, three response drafts, three templates, and documented next steps.",
-    order: 0
-  },
-  {
-    slug: "calendar-and-travel-management",
-    title: "Calendar and travel management",
-    sourceFile: "CALENDAR AND TRAVEL MANAGEMENT.pdf",
-    thumbnailFile: "thumbnails/calendar-and-travel-management.webp",
-    problem: "Conflicting requests and a flight change affected a protected schedule across several time zones.",
-    whatIDid: "Applied scheduling rules, resolved meeting conflicts, and coordinated updates after a flight change.",
-    result: "Documented decisions, attendee messages, travel options, a contingency plan, and a consolidated itinerary.",
-    order: 1
-  },
-  {
-    slug: "research-brief",
-    title: "Research brief",
-    sourceFile: "RESEARCH BRIEF.pdf",
-    thumbnailFile: "thumbnails/research-brief.webp",
-    problem: "A fictional delivery fleet faced an expiring lease offer, fuel-price uncertainty, and limited pilot evidence.",
-    whatIDid: "Compared three electrification options, cited sources, and checked a recommendation against pilot data.",
-    result: "Recommended a phased 40-bike start with measurable conditions before considering the other 80.",
-    order: 2
-  },
-  {
-    slug: "client-onboarding-pack",
-    title: "Client onboarding pack",
-    sourceFile: "CLIENT ONBOARDING PACK (1).pdf",
-    thumbnailFile: "thumbnails/client-onboarding-pack.webp",
-    problem: "A fictional client needed clear onboarding, access controls, confidentiality terms, and repeatable routines.",
-    whatIDid: "Prepared a questionnaire, security checklist, confidentiality template, SOPs, 30-60-90 plan, and welcome guide.",
-    result: "Organized the proposed onboarding workflow, with placeholders for details still to be agreed.",
-    order: 3
-  }
-];
+export function createInitialSettings() {
+  return {
+    ...defaultSettings,
+    name: "",
+    positioning: "",
+    email: "",
+    linkedin: "",
+    booking: "",
+    seoTitle: "",
+    seoDescription: "",
+    about: ""
+  };
+}

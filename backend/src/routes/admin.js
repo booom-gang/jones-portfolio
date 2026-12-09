@@ -20,6 +20,7 @@ import {
 import { sendValidationErrors, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
 import { HttpError } from "../errors.js";
 import { maxPdfBytes, prepareUpload, safeFileName } from "../uploads.js";
+import { createInitialSettings } from "../defaults.js";
 
 const router = Router();
 const maxVideoBytes = 250 * 1024 * 1024;
@@ -136,7 +137,10 @@ router.get("/me", async (req, res) => {
 
 router.get("/settings", async (_req, res) => {
   const settings = await Settings.findOne({ key: "main" }).lean();
-  return settings ? res.json({ settings }) : res.status(404).json({ error: "Site settings have not been seeded." });
+  return res.json({
+    settings: settings || createInitialSettings(),
+    configured: Boolean(settings)
+  });
 });
 
 router.put(
@@ -145,8 +149,7 @@ router.put(
   sendValidationErrors,
   async (req, res) => {
     const { key: _key, _id: _id, __v: _version, createdAt: _createdAt, updatedAt: _updatedAt, ...fields } = req.body;
-    const current = await Settings.findOne({ key: "main" });
-    if (!current) return res.status(404).json({ error: "Site settings have not been seeded." });
+  const current = (await Settings.findOne({ key: "main" })) || new Settings({ key: "main" });
 
     const previousFiles = [current.headshotFileId, current.videoFileId];
     if (fields.headshotFileId) {
