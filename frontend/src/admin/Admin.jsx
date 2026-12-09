@@ -147,6 +147,7 @@ function SettingsPanel({ initial, onSave }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [headshotPreview, setHeadshotPreview] = useState("");
+  const [videoBusy, setVideoBusy] = useState(false);
   const errors = useMemo(() => checkSettings(settings), [settings]);
 
   function update(field, value) {
@@ -165,9 +166,45 @@ function SettingsPanel({ initial, onSave }) {
     try {
       const { file: uploaded } = await apiRequest("/api/admin/files", { method: "POST", body: form });
       setSettings((current) => ({ ...current, headshotFileId: uploaded.id }));
-      setHeadshotPreview(URL.createObjectURL(file));
+      setHeadshotPreview(`/api/files/${uploaded.id}`);
     } catch (requestError) {
       setError(requestError.message);
+    }
+  }
+
+  async function uploadIntroVideo(file) {
+    if (!file) return;
+    const extensionMimeTypes = { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime" };
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const mimeType = ["video/mp4", "video/webm", "video/quicktime"].includes(file.type)
+      ? file.type
+      : extensionMimeTypes[extension];
+    if (!mimeType || !["video/mp4", "video/webm", "video/quicktime"].includes(mimeType)) {
+      setError("Choose an MP4, WebM, or MOV video.");
+      return;
+    }
+    if (file.size > 250 * 1024 * 1024) {
+      setError("Videos must be 250 MB or smaller.");
+      return;
+    }
+
+    setVideoBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { file: upload, uploadUrl, headers } = await apiRequest(
+        "/api/admin/videos/presign",
+        jsonOptions("POST", { filename: file.name, mimeType, size: file.size })
+      );
+      const response = await fetch(uploadUrl, { method: "PUT", headers, body: file });
+      if (!response.ok) throw new Error("The video could not be uploaded to storage.");
+      await apiRequest(`/api/admin/videos/${upload.id}/confirm`, { method: "POST" });
+      setSettings((current) => ({ ...current, videoFileId: upload.id, videoEmbedUrl: "" }));
+      setMessage("Video uploaded. Save site settings to attach it to the public page.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setVideoBusy(false);
     }
   }
 
@@ -216,6 +253,18 @@ function SettingsPanel({ initial, onSave }) {
         <Field label="SEO title" value={settings.seoTitle} error={errors.seoTitle} onChange={(value) => update("seoTitle", value)} maxLength={200} required />
         <Field label="SEO description" value={settings.seoDescription} error={errors.seoDescription} onChange={(value) => update("seoDescription", value)} multiline maxLength={320} required />
         <Field label="About me" value={settings.about} error={errors.about} onChange={(value) => update("about", value)} multiline maxLength={1500} required />
+      </div>
+      <div className="admin-subsection">
+        <h3>Intro video file (optional)</h3>
+        <p>For a self-hosted video, upload MP4, WebM, or MOV up to 250 MB. It uploads directly to private storage; YouTube, Vimeo, and Loom links remain available above.</p>
+        <label className="file-picker">Choose a video<input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" disabled={videoBusy} onChange={(event) => uploadIntroVideo(event.target.files?.[0])} /></label>
+        {settings.videoFileId && (
+          <div className="admin-video-preview">
+            <video controls preload="metadata" src={`/api/files/${settings.videoFileId}`} />
+            <button className="text-button danger-text" type="button" onClick={() => update("videoFileId", null)}>Remove uploaded video</button>
+          </div>
+        )}
+        {videoBusy && <p role="status">Uploading video directly to storage…</p>}
       </div>
       <div className="admin-subsection">
         <h3>Headshot</h3>
@@ -574,6 +623,66 @@ function MessagesPanel() {
   );
 }
 
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
+
+function StorageMeter() {
+  const [storage, setStorage] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function refresh() {
+    const result = await apiRequest("/api/admin/storage");
+    setStorage(result.storage);
+  }
+
+  useEffect(() => {
+    refresh().catch((requestError) => setError(requestError.message));
+  }, []);
+
+  async function cleanPendingFiles() {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await apiRequest("/api/admin/files/cleanup", { method: "POST" });
+      await refresh();
+      setMessage(`Removed ${result.cleanup.deletedCount} expired file(s).`);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <aside className="admin-storage" aria-label="R2 storage usage">
+      {storage
+        ? <>
+          <div className="admin-storage-label"><strong>R2 storage</strong><span>{formatBytes(storage.usedBytes)} / 10 GB ({storage.percentUsed.toFixed(2)}%)</span></div>
+          <progress max="100" value={storage.percentUsed} aria-label={`${storage.percentUsed.toFixed(2)} percent of the R2 free storage allowance used`} />
+          <small>{storage.fileCount} file records. Cleanup removes pending uploads older than 24 hours.</small>
+        </>
+        : <small>{error || "Loading R2 storage usage…"}</small>}
+      <div className="admin-storage-actions">
+        <button className="text-button" type="button" onClick={cleanPendingFiles} disabled={busy}>{busy ? "Cleaning…" : "Clean up pending files"}</button>
+        {message && <small role="status">{message}</small>}
+        {error && storage && <small className="admin-error" role="alert">{error}</small>}
+      </div>
+    </aside>
+  );
+}
+
 function PasswordPanel() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -634,6 +743,7 @@ export default function Admin() {
     <main className="admin-shell">
       <header className="admin-header">
         <div><p className="eyebrow">Portfolio control</p><h1>Admin</h1></div>
+        <StorageMeter />
         <div className="admin-user"><span>{admin.email}</span><a className="text-link" href="/">View site</a><button type="button" className="text-button" onClick={logout}>Sign out</button></div>
       </header>
       <div className="admin-layout">

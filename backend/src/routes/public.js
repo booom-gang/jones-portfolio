@@ -2,11 +2,23 @@ import { Router } from "express";
 import { body } from "express-validator";
 import nodemailer from "nodemailer";
 import mongoose from "mongoose";
-import { Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
-import { fileStream } from "../storage.js";
+import { Admin, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
+import { authCookieName, verifyAdminToken } from "../auth.js";
+import { getFileObject } from "../storage.js";
 import { sendValidationErrors } from "../validation.js";
 
 const router = Router();
+
+async function isAuthenticatedAdmin(req) {
+  const token = req.cookies?.[authCookieName];
+  if (!token) return false;
+  try {
+    const decoded = verifyAdminToken(token);
+    return Boolean(await Admin.exists({ _id: decoded.sub }));
+  } catch {
+    return false;
+  }
+}
 
 router.get("/content", async (_req, res) => {
   const [settings, services, projects, testimonials] = await Promise.all([
@@ -25,7 +37,7 @@ router.get("/content", async (_req, res) => {
     projects: projects.map((project) => ({
       ...project,
       pdfUrl: `/api/files/${project.pdfFileId}`,
-      thumbnailUrl: project.thumbnailFileId ? `/api/files/${project.thumbnailFileId}` : null
+      thumbnailUrl: project.thumbnailFileId ? `/api/files/${project.thumbnailFileId}?variant=thumbnail` : null
     })),
     testimonials
   });
@@ -36,30 +48,55 @@ router.get("/files/:id", async (req, res, next) => {
     return res.status(404).json({ error: "File not found." });
   }
   const id = new mongoose.Types.ObjectId(req.params.id);
+  const isAdmin = await isAuthenticatedAdmin(req);
+  const projectFilter = { $or: [{ pdfFileId: id }, { thumbnailFileId: id }] };
+  if (!isAdmin) projectFilter.visible = true;
   const [project, settings, file] = await Promise.all([
-    Project.findOne({ visible: true, $or: [{ pdfFileId: id }, { thumbnailFileId: id }] }).lean(),
-    Settings.findOne({ headshotFileId: id }).lean(),
+    Project.findOne(projectFilter).lean(),
+    Settings.findOne({ $or: [{ headshotFileId: id }, { videoFileId: id }] }).lean(),
     StoredFile.findById(id).lean()
   ]);
-  if (!file || (!project && !settings)) {
+  if (!file || (!project && !settings && !isAdmin) || !file.uploadComplete || (!isAdmin && file.status !== "attached")) {
     return res.status(404).json({ error: "File not found." });
   }
 
   const mimeType = file.metadata?.mimeType;
-  if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+  if (!["application/pdf", "image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"].includes(mimeType)) {
     return res.status(415).json({ error: "This file type cannot be served." });
   }
-  const stream = await fileStream(file.key);
+  const thumbnailVariant = req.query.variant === "thumbnail";
+  if (thumbnailVariant && file.metadata.kind !== "image") {
+    return res.status(404).json({ error: "File not found." });
+  }
+  const useGeneratedThumbnail = thumbnailVariant && Boolean(file.thumbnailKey);
+  const objectKey = useGeneratedThumbnail ? file.thumbnailKey : file.key;
+  const contentType = useGeneratedThumbnail ? "image/webp" : mimeType;
+  const expectedLength = useGeneratedThumbnail ? file.thumbnailLength : file.length;
+  let object;
+  try {
+    object = await getFileObject(objectKey, req.get("range"));
+  } catch (error) {
+    if (error?.name === "InvalidRange" || error?.Code === "InvalidRange") {
+      res.set({ "Accept-Ranges": "bytes", "Content-Range": `bytes */${expectedLength}` });
+      return res.status(416).end();
+    }
+    return next(error);
+  }
   const filename = String(file.filename || "portfolio-file").replace(/[\r\n"\\]/g, "_");
+  const isPubliclyReferenced = Boolean(project?.visible || settings);
   res.set({
-    "Content-Type": mimeType,
-    "Content-Length": String(file.length),
+    "Content-Type": contentType,
+    "Content-Length": String(object.ContentLength ?? expectedLength),
     "Content-Disposition": `inline; filename="${filename}"`,
-    "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
-    "X-Content-Type-Options": "nosniff"
+    "Cache-Control": isPubliclyReferenced ? "public, max-age=31536000, immutable" : "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
+    "Accept-Ranges": object.AcceptRanges || "bytes"
   });
-  stream.on("error", next);
-  return stream.pipe(res);
+  if (object.ContentRange) res.set("Content-Range", object.ContentRange);
+  res.status(object.$metadata?.httpStatusCode === 206 ? 206 : 200);
+  object.Body.on("error", next);
+  return object.Body.pipe(res);
 });
 
 router.post(

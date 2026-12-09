@@ -15,6 +15,7 @@ const settingsSchema = new Schema({
   },
   headshotFileId: { type: Schema.Types.ObjectId, default: null },
   videoEmbedUrl: { type: String, default: "", maxlength: 500 },
+  videoFileId: { type: Schema.Types.ObjectId, default: null },
   seoTitle: { type: String, required: true, maxlength: 200 },
   seoDescription: { type: String, required: true, maxlength: 320 },
   onboardingSteps: { type: [String], default: [] },
@@ -83,9 +84,18 @@ const storedFileSchema = new Schema({
   key: { type: String, required: true, unique: true },
   filename: { type: String, required: true, maxlength: 120 },
   length: { type: Number, required: true, min: 1 },
+  thumbnailKey: { type: String, default: null },
+  thumbnailLength: { type: Number, default: 0, min: 0 },
+  status: { type: String, enum: ["pending", "attached"], default: "pending", index: true },
+  uploadComplete: { type: Boolean, default: true },
+  operationLockUntil: { type: Date, default: null },
   metadata: {
-    kind: { type: String, required: true, enum: ["pdf", "image"] },
-    mimeType: { type: String, required: true, enum: ["application/pdf", "image/jpeg", "image/png", "image/webp"] },
+    kind: { type: String, required: true, enum: ["pdf", "image", "video"] },
+    mimeType: {
+      type: String,
+      required: true,
+      enum: ["application/pdf", "image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"]
+    },
     pageCount: { type: Number, default: null, min: 1 },
     originalName: { type: String, required: true, maxlength: 120 }
   }

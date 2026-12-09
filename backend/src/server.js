@@ -13,12 +13,24 @@ import { ensureInitialAdmin } from "./auth.js";
 import { defaultSettings } from "./defaults.js";
 import { HttpError } from "./errors.js";
 import { Settings } from "./models.js";
-import { assertStorageEnvironment } from "./storage.js";
+import {
+  assertStorageEnvironment,
+  cleanupPendingFiles,
+  reconcileFileStatuses
+} from "./storage.js";
 
 const rootDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const builtFrontend = path.join(rootDirectory, "frontend", "dist");
 const app = express();
 const port = Number(process.env.PORT || 3000);
+const dailyCleanupIntervalMs = 24 * 60 * 60 * 1000;
+const r2ConnectOrigin = (() => {
+  try {
+    return new URL(process.env.R2_ENDPOINT).origin;
+  } catch {
+    return null;
+  }
+})();
 
 function assertEnvironment() {
   const required = ["MONGODB_URI", "JWT_SECRET", "ADMIN_EMAIL", "ADMIN_PASSWORD"];
@@ -45,7 +57,7 @@ app.use(helmet({
     directives: {
       defaultSrc: ["'self'"],
       baseUri: ["'self'"],
-      connectSrc: ["'self'"],
+      connectSrc: ["'self'", ...(r2ConnectOrigin ? [r2ConnectOrigin] : [])],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       formAction: ["'self'"],
       frameAncestors: ["'self'"],
@@ -122,7 +134,7 @@ app.use((error, _req, res, _next) => {
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     return res.status(status).json({
       error: status === 413
-        ? "The upload exceeds the size limit (10 MB for PDFs and 1 MB for images)."
+        ? "The upload exceeds the 10 MB request size limit."
         : "The upload could not be accepted."
     });
   }
@@ -143,6 +155,20 @@ async function start() {
     serverSelectionTimeoutMS: 15000
   });
   await ensureInitialAdmin();
+  await reconcileFileStatuses();
+  const runCleanup = async (reason) => {
+    try {
+      const result = await cleanupPendingFiles();
+      if (result.deletedCount) {
+        console.log(`Pending-file cleanup (${reason}): deleted ${result.deletedCount} file(s), ${result.deletedBytes} bytes.`);
+      }
+    } catch (error) {
+      console.error(`Pending-file cleanup failed (${reason}):`, error.message);
+    }
+  };
+  await runCleanup("startup");
+  const cleanupTimer = setInterval(() => { void runCleanup("daily"); }, dailyCleanupIntervalMs);
+  cleanupTimer.unref();
   app.listen(port, () => {
     console.log(`Portfolio service listening on port ${port}.`);
   });

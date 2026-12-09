@@ -6,10 +6,12 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed.js",
+    "seed:dry-run": "node src/seed.js --dry-run",
     "test": "node --test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1187.0",
+    "@aws-sdk/s3-request-presigner": "^3.1187.0",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.4.7",
@@ -22,7 +24,8 @@
     "mongoose": "^9.13.3",
     "multer": "^2.0.2",
     "nodemailer": "^10.6.5",
-    "pdf-parse": "^1.1.1"
+    "pdf-parse": "^1.1.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "supertest": "^7.1.0"

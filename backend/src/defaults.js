@@ -11,6 +11,7 @@ export const defaultSettings = {
   },
   headshotFileId: null,
   videoEmbedUrl: "",
+  videoFileId: null,
   seoTitle: "Executive Virtual Assistant | [Name]",
   seoDescription: "Executive virtual assistant for [client type]. Inbox, calendar, travel, and meeting preparation, handled with care.",
   onboardingSteps: [

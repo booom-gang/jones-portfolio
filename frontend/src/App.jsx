@@ -258,6 +258,8 @@ function HomePage({ content, error, loading, retry }) {
           <div className="video-frame">
             {videoUrl
               ? <iframe src={videoUrl} title="Meet me in 60 seconds" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+              : settings.videoFileId
+                ? <video controls preload="metadata" src={`/api/files/${settings.videoFileId}`} aria-label="Meet me in 60 seconds" />
               : <div className="video-placeholder"><span className="play-mark" aria-hidden="true">▶</span><span>Add an intro video in the admin panel</span></div>}
           </div>
           <p id="video-title" className="video-caption">Meet me in 60 seconds.</p>

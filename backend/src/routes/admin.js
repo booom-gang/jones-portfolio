@@ -3,18 +3,27 @@ import bcrypt from "bcrypt";
 import { body } from "express-validator";
 import mongoose from "mongoose";
 import multer from "multer";
-import pdfParse from "pdf-parse";
-import { fileTypeFromBuffer } from "file-type";
 import { Admin, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
 import { authCookieName, createAdminToken, validateAdminLogin } from "../auth.js";
 import { requireAdmin, requireSameOrigin } from "../middleware.js";
-import { deleteFile, saveBuffer } from "../storage.js";
+import {
+  cleanupPendingFiles,
+  confirmPresignedVideoUpload,
+  createPresignedVideoUpload,
+  deleteFileIfUnreferenced,
+  getR2StorageUsage,
+  markFilesAttached,
+  releaseFileReservations,
+  reserveFilesForAttachment,
+  saveBuffer
+} from "../storage.js";
 import { sendValidationErrors, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
 import { HttpError } from "../errors.js";
+import { maxPdfBytes, prepareUpload, safeFileName } from "../uploads.js";
 
 const router = Router();
-const maxPdfBytes = 10 * 1024 * 1024;
-const maxImageBytes = 1 * 1024 * 1024;
+const maxVideoBytes = 250 * 1024 * 1024;
+const videoMimeTypes = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: maxPdfBytes, files: 1 }
@@ -43,6 +52,7 @@ function validSettings(value) {
   const offerLimits = { title: 120, price: 120, slots: 240, text: 1000 };
   if (!Object.entries(offerLimits).every(([field, limit]) => value.offer[field].length <= limit)) return false;
   if (!validVideoUrl(value.videoEmbedUrl || "")) return false;
+  if (value.videoFileId != null && !mongoose.isValidObjectId(value.videoFileId)) return false;
   if (!validateTextArray(value.onboardingSteps, 500)
       || !validateTextArray(value.confidentiality, 500)
       || !validateTextArray(value.tools, 100)
@@ -73,12 +83,7 @@ function validProject(value) {
 
 async function removeIfUnreferenced(ids) {
   for (const id of new Set(ids.filter(Boolean).map(String))) {
-    const objectId = new mongoose.Types.ObjectId(id);
-    const [projectRef, settingsRef] = await Promise.all([
-      Project.exists({ $or: [{ pdfFileId: objectId }, { thumbnailFileId: objectId }] }),
-      Settings.exists({ headshotFileId: objectId })
-    ]);
-    if (!projectRef && !settingsRef) await deleteFile(objectId);
+    if (mongoose.isValidObjectId(id)) await deleteFileIfUnreferenced(id);
   }
 }
 
@@ -143,18 +148,38 @@ router.put(
     const current = await Settings.findOne({ key: "main" });
     if (!current) return res.status(404).json({ error: "Site settings have not been seeded." });
 
-    const previousHeadshot = current.headshotFileId;
+    const previousFiles = [current.headshotFileId, current.videoFileId];
     if (fields.headshotFileId) {
       assertBody(mongoose.isValidObjectId(fields.headshotFileId), "Headshot file ID is invalid.");
       fields.headshotFileId = new mongoose.Types.ObjectId(fields.headshotFileId);
       const file = await StoredFile.findById(fields.headshotFileId).lean();
-      assertBody(file?.metadata?.kind === "image", "Headshot must be an uploaded image.");
+      assertBody(file?.metadata?.kind === "image" && file.uploadComplete, "Headshot must be a fully uploaded image.");
     } else {
       fields.headshotFileId = null;
     }
-    Object.assign(current, fields);
-    await current.save();
-    await removeIfUnreferenced([previousHeadshot]);
+    if (fields.videoFileId) {
+      assertBody(mongoose.isValidObjectId(fields.videoFileId), "Intro video file ID is invalid.");
+      fields.videoFileId = new mongoose.Types.ObjectId(fields.videoFileId);
+      const file = await StoredFile.findById(fields.videoFileId).lean();
+      assertBody(file?.metadata?.kind === "video" && file.uploadComplete, "Intro video must be fully uploaded and confirmed.");
+    } else {
+      fields.videoFileId = null;
+    }
+    const fileIds = [fields.headshotFileId, fields.videoFileId];
+    const lease = await reserveFilesForAttachment(fileIds);
+    try {
+      Object.assign(current, fields);
+      await current.save();
+      await markFilesAttached(fileIds, lease);
+    } catch (databaseError) {
+      try {
+        await releaseFileReservations(fileIds, lease);
+      } catch (cleanupError) {
+        throw new AggregateError([databaseError, cleanupError], "Settings save failed and file reservation cleanup was incomplete.");
+      }
+      throw databaseError;
+    }
+    await removeIfUnreferenced(previousFiles);
     return res.json({ settings: current });
   }
 );
@@ -259,73 +284,99 @@ async function saveProject(id, data) {
     fields[field] = new mongoose.Types.ObjectId(fields[field]);
   }
   if (fields.visible && (!fields.pdfFileId || !fields.thumbnailFileId)) {
-    throw new Error("A visible project needs a PDF and a thumbnail.");
+    throw new HttpError(400, "A visible project needs a PDF and a thumbnail.");
   }
   let pageCount = null;
   let fileSize = null;
   if (fields.pdfFileId) {
     const pdf = await StoredFile.findById(fields.pdfFileId).lean();
-    assertBody(pdf?.metadata?.kind === "pdf", "The project file must be a validated PDF upload.");
+    assertBody(pdf?.metadata?.kind === "pdf" && pdf.uploadComplete, "The project file must be a validated PDF upload.");
     pageCount = pdf.metadata.pageCount;
     fileSize = pdf.length;
   }
   if (fields.thumbnailFileId) {
     const thumbnail = await StoredFile.findById(fields.thumbnailFileId).lean();
-    assertBody(thumbnail?.metadata?.kind === "image", "The project thumbnail must be a validated image upload.");
+    assertBody(thumbnail?.metadata?.kind === "image" && thumbnail.uploadComplete, "The project thumbnail must be a validated image upload.");
   }
-  Object.assign(current, fields, { pageCount, fileSize });
-  await current.save();
+  const fileIds = [fields.pdfFileId, fields.thumbnailFileId];
+  const lease = await reserveFilesForAttachment(fileIds);
+  try {
+    Object.assign(current, fields, { pageCount, fileSize });
+    await current.save();
+    await markFilesAttached(fileIds, lease);
+  } catch (databaseError) {
+    try {
+      await releaseFileReservations(fileIds, lease);
+    } catch (cleanupError) {
+      throw new AggregateError([databaseError, cleanupError], "Project save failed and file reservation cleanup was incomplete.");
+    }
+    throw databaseError;
+  }
   await removeIfUnreferenced(oldFiles);
   return current;
 }
 
 router.post("/files", upload.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Choose one PDF or image to upload." });
-  const detected = await fileTypeFromBuffer(req.file.buffer);
-  const isPdf = detected?.mime === "application/pdf" && detected.ext === "pdf";
-  const isImage = ["image/jpeg", "image/png", "image/webp"].includes(detected?.mime);
-  if (!isPdf && !isImage) {
-    return res.status(415).json({ error: "Only genuine PDF, JPG, PNG, or WebP files are accepted." });
-  }
-  if (isImage && req.file.size > maxImageBytes) {
-    return res.status(413).json({ error: "Images must be no larger than 1 MB." });
-  }
-
-  let pageCount = null;
-  if (isPdf) {
-    try {
-      const parsed = await pdfParse(req.file.buffer);
-      pageCount = parsed.numpages;
-      if (!Number.isInteger(pageCount) || pageCount < 1) throw new Error("No pages were found.");
-    } catch {
-      return res.status(422).json({ error: "The PDF could not be read. Use a valid, unencrypted PDF." });
-    }
-  }
-
-  const cleanName = req.file.originalname.replace(/[^\w.-]+/g, "-").slice(0, 120) || "upload";
-  const id = await saveBuffer(req.file.buffer, cleanName, {
-    kind: isPdf ? "pdf" : "image",
-    mimeType: detected.mime,
-    pageCount,
-    originalName: cleanName
-  });
+  const prepared = await prepareUpload(req.file.buffer, req.file.originalname);
+  const id = await saveBuffer(
+    prepared.buffer,
+    prepared.filename,
+    prepared.metadata,
+    prepared.thumbnailBuffer
+  );
   return res.status(201).json({
-    file: { id: String(id), name: cleanName, kind: isPdf ? "pdf" : "image", mimeType: detected.mime, pageCount, size: req.file.size }
+    file: {
+      id: String(id),
+      name: prepared.filename,
+      kind: prepared.metadata.kind,
+      mimeType: prepared.metadata.mimeType,
+      pageCount: prepared.metadata.pageCount,
+      size: prepared.buffer.length,
+      status: "pending"
+    }
   });
+});
+
+router.post("/videos/presign", async (req, res) => {
+  const { filename, mimeType, size } = req.body || {};
+  if (typeof filename !== "string" || filename.length > 200 || !videoMimeTypes.has(mimeType)
+      || !Number.isInteger(size) || size < 1 || size > maxVideoBytes) {
+    return res.status(400).json({ error: "Choose an MP4, WebM, or MOV video up to 250 MB." });
+  }
+  const extension = { "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov" }[mimeType];
+  const cleanName = `${safeFileName(filename)}${extension}`;
+  const uploadDetails = await createPresignedVideoUpload({ filename: cleanName, mimeType, length: size });
+  return res.status(201).json({
+    file: { id: String(uploadDetails.fileId), name: cleanName, kind: "video", mimeType, size, status: "pending" },
+    uploadUrl: uploadDetails.uploadUrl,
+    headers: { "Content-Type": mimeType }
+  });
+});
+
+router.post("/videos/:id/confirm", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Pending video upload not found." });
+  const file = await confirmPresignedVideoUpload(req.params.id);
+  return file
+    ? res.json({ file: { id: String(file._id), name: file.filename, size: file.length, status: file.status } })
+    : res.status(404).json({ error: "Pending video upload not found or already confirmed." });
+});
+
+router.get("/storage", async (_req, res) => {
+  return res.json({ storage: await getR2StorageUsage() });
+});
+
+router.post("/files/cleanup", async (_req, res) => {
+  return res.json({ cleanup: await cleanupPendingFiles() });
 });
 
 router.delete("/files/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "File not found." });
-  const id = new mongoose.Types.ObjectId(req.params.id);
-  const [projectRef, settingsRef] = await Promise.all([
-    Project.exists({ $or: [{ pdfFileId: id }, { thumbnailFileId: id }] }),
-    Settings.exists({ headshotFileId: id })
-  ]);
-  if (projectRef || settingsRef) return res.status(409).json({ error: "This file is still in use." });
-  const file = await StoredFile.findById(id).lean();
-  if (!file) return res.status(404).json({ error: "File not found." });
-  await deleteFile(id);
-  return res.json({ message: "Unused file deleted." });
+  const deletion = await deleteFileIfUnreferenced(req.params.id);
+  if (deletion.referenced) return res.status(409).json({ error: "This file is still in use." });
+  if (deletion.locked) return res.status(409).json({ error: "This file is currently being attached or removed. Try again shortly." });
+  if (!deletion.deleted) return res.status(404).json({ error: "File not found." });
+  return res.json({ message: "Unused file deleted.", bytesFreed: deletion.bytes });
 });
 
 router.get("/testimonials", async (_req, res) => {
