@@ -500,6 +500,8 @@ function HomePage({
   const videoUrl = safeVideoEmbed(settings.videoEmbedUrl);
   const emailTarget = hasContactValue(settings.email) ? `mailto:${settings.email}` : "";
   const mailto = emailTarget || "#contact";
+  const phoneTarget = phoneHref(settings.phone);
+  const callTarget = phoneTarget || "#contact";
   return (
     <>
       <ContentState loading={loading} error={error} retry={retry} hasData />
@@ -515,8 +517,8 @@ function HomePage({
             <h1><EditableText enabled={editing} label="name" onEdit={() => onEditSetting("name", "Name")}>{settings.name}</EditableText></h1>
             <p className="hero-position"><EditableText enabled={editing} label="positioning line" onEdit={() => onEditSetting("positioning", "Positioning line", true)}>{settings.positioning}</EditableText></p>
             <div className="hero-actions">
-              <a className="button" href={settings.booking && !settings.booking.startsWith("[") ? settings.booking : "#contact"} target={settings.booking?.startsWith("http") ? "_blank" : undefined} rel={settings.booking?.startsWith("http") ? "noopener" : undefined}>
-                <EditableText enabled={editing} label="booking link" onEdit={() => onEditSetting("booking", "Booking link")}>Book a call</EditableText>
+              <a className="button" href={callTarget}>
+                <EditableText enabled={editing} label="phone number" onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}>Call me</EditableText>
               </a>
               <a className="button button-outline" href={mailto}>
                 <EditableText enabled={editing} label="contact email" onEdit={() => onEditSetting("email", "Contact email", false, "email")}>Email me</EditableText>
@@ -636,7 +638,9 @@ function HomePage({
             <div className="offer-price">
               <strong><EditableText enabled={editing} label="offer price" onEdit={() => onEditSetting("offer.price", "Offer price")}>{settings.offer.price}</EditableText></strong>
               <span><EditableText enabled={editing} label="offer availability" onEdit={() => onEditSetting("offer.slots", "Offer availability", true)}>{settings.offer.slots}</EditableText></span>
-              <a className="button button-light" href={settings.booking && !settings.booking.startsWith("[") ? settings.booking : "#contact"}>Book a call</a>
+              <a className="button button-light" href={callTarget}>
+                <EditableText enabled={editing} label="phone number" onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}>Call me</EditableText>
+              </a>
             </div>
           </div>
         </section>
@@ -679,6 +683,14 @@ function HomePage({
               <p className="eyebrow">Start a conversation</p>
               <h2>Let's talk</h2>
               <p>Choose a direct link. Your device will open WhatsApp, your email app, or its calling app.</p>
+              <p className="contact-phone-direct">
+                <strong>Phone</strong>
+                {editing
+                  ? <EditableText enabled label="phone number" onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}>{hasContactValue(settings.phone) ? settings.phone : "Add phone number"}</EditableText>
+                  : phoneTarget
+                    ? <a href={phoneTarget}>{settings.phone}</a>
+                    : <span className="contact-unavailable">Phone number not set</span>}
+              </p>
             </div>
             <div className="contact-options">
               <ContactOption
@@ -698,15 +710,6 @@ function HomePage({
                 actionLabel="Send an email"
                 editing={editing}
                 onEdit={() => onEditSetting("email", "Contact email", false, "email")}
-              />
-              <ContactOption
-                title="Phone"
-                value={settings.phone || ""}
-                href={phoneHref(settings.phone)}
-                emptyLabel="Add phone number"
-                actionLabel="Call now"
-                editing={editing}
-                onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}
               />
             </div>
           </div>

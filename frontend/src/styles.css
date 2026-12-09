@@ -140,7 +140,10 @@ h3 { font-size: 1.15rem; margin-bottom: .4em; }
 
 .contact-band { background: #e8efeb; }
 .contact-layout { display: grid; gap: 28px; }
-.contact-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.contact-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.contact-phone-direct { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; margin: 18px 0 0; }
+.contact-phone-direct strong { font-weight: 700; }
+.contact-phone-direct a { color: var(--teal-dark); font-size: 1.1rem; font-weight: 700; }
 .contact-option { min-width: 0; padding: 22px; border: 1px solid var(--line); background: var(--white); }
 .contact-option h3 { margin-bottom: 8px; }
 .contact-option p { min-height: 1.6em; margin-bottom: 16px; overflow-wrap: anywhere; color: var(--muted); }

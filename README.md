@@ -57,7 +57,7 @@ Set `FRONTEND_ORIGINS` on Render to the exact public Vercel origin, for example 
 - Click any service title or outcome to edit it. Use the card controls to reorder or delete services, or **Add a service** to add another.
 - Click project text to edit it. Use **Add a project** for a new card. Upload the project PDF (up to 10 MB) and thumbnail (JPG, PNG, or WebP up to 1 MB) using the card's media controls. Projects start hidden and need both files before they can be shown publicly. Use the card controls to reorder, hide, or delete projects.
 - Edit, hide, or delete testimonials in place. Add only genuine client quotes you have permission to publish; new testimonials start hidden.
-- The **Let's talk** section uses direct `wa.me`, `mailto:`, and `tel:` links. Enter phone and WhatsApp numbers in international format from the visual editor; those links open the visitor's WhatsApp, email, or calling app.
+- The **Call me** buttons use the configured phone number. The **Let's talk** section shows that number as a direct `tel:` link below its introduction, alongside direct `wa.me` and `mailto:` links. Enter phone and WhatsApp numbers in international format from the visual editor.
 - Edit onboarding, communication, confidentiality, tools, starter offer, contact details, and about copy by clicking the content itself. Click **SEO** in the editor navigation to change the page title and search description.
 
 Images are converted to WebP, resized, and stripped of EXIF. Uploaded PDFs are kept unchanged. Review PDFs for personal, live, or confidential details before uploading; the app does not redact files. Pending unreferenced uploads older than 24 hours are cleaned at startup and daily. Public files are streamed from the private bucket through Express.
