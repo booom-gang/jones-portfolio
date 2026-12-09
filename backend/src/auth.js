@@ -25,8 +25,8 @@ export async function ensureInitialAdmin() {
   await Admin.create({ email: ADMIN_EMAIL.toLowerCase(), passwordHash });
 }
 
-export async function validateAdminLogin(email, password) {
-  const admin = await Admin.findOne({ email: email.toLowerCase() });
+export async function validateAdminLogin(password) {
+  const admin = await Admin.findOne();
   if (!admin) {
     dummyPasswordHash ??= bcrypt.hash("not-an-admin-password", 12);
     await bcrypt.compare(password, await dummyPasswordHash);

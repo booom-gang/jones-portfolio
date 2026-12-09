@@ -3,6 +3,8 @@ export const defaultSettings = {
   name: "[Full name]",
   positioning: "Executive virtual assistant for [founders / coaches / consultants / real estate agents] who need their inbox, calendar, travel, and meeting prep handled.",
   email: "[you@example.com]",
+  phone: "[Your phone number]",
+  whatsapp: "[Your WhatsApp number]",
   linkedin: "[https://www.linkedin.com/in/your-name]",
   booking: "[https://calendly.com/your-link]",
   availability: {
@@ -58,6 +60,8 @@ export function createInitialSettings() {
     name: "",
     positioning: "",
     email: "",
+    phone: "",
+    whatsapp: "",
     linkedin: "",
     booking: "",
     seoTitle: "",
@@ -65,3 +69,51 @@ export function createInitialSettings() {
     about: ""
   };
 }
+
+export const defaultServices = [
+  { title: "Inbox management", outcome: "Open a sorted inbox with priorities, drafts, and follow-ups clearly identified.", icon: "mail", order: 0 },
+  { title: "Calendar and scheduling", outcome: "Use a workable calendar with clear time zones, buffers, and protected blocks.", icon: "calendar", order: 1 },
+  { title: "Travel planning", outcome: "Keep travel options, decisions, and the final itinerary together in one place.", icon: "plane", order: 2 },
+  { title: "Meeting prep and minutes", outcome: "Go into meetings prepared and leave with documented decisions and actions.", icon: "notes", order: 3 },
+  { title: "Research briefs", outcome: "Review a concise brief with sources, caveats, and the decision clearly stated.", icon: "search", order: 4 },
+  { title: "Process and document organization", outcome: "Find the current file, owner, and next step without hunting through folders.", icon: "folder", order: 5 }
+];
+
+export const defaultProjects = [
+  {
+    slug: "inbox-triage-system",
+    title: "Inbox triage system",
+    problem: "[Describe the fictional scenario and the problem shown in your PDF.]",
+    whatIDid: "[Describe the work demonstrated in your PDF.]",
+    result: "[Describe what was produced or decided. Do not claim unproven outcomes.]",
+    order: 0,
+    visible: false
+  },
+  {
+    slug: "calendar-and-travel-management",
+    title: "Calendar and travel management",
+    problem: "[Describe the scheduling or travel scenario shown in your PDF.]",
+    whatIDid: "[Describe the planning and coordination work shown in your PDF.]",
+    result: "[Describe the documented plan or decision.]",
+    order: 1,
+    visible: false
+  },
+  {
+    slug: "research-brief",
+    title: "Research brief",
+    problem: "[Describe the fictional research question shown in your PDF.]",
+    whatIDid: "[Describe the research, comparison, and fact-checking shown in your PDF.]",
+    result: "[Describe the recommendation or brief produced.]",
+    order: 2,
+    visible: false
+  },
+  {
+    slug: "client-onboarding-pack",
+    title: "Client onboarding pack",
+    problem: "[Describe the fictional onboarding scenario shown in your PDF.]",
+    whatIDid: "[Describe the questionnaire, security steps, or documents included.]",
+    result: "[Describe the onboarding materials produced.]",
+    order: 3,
+    visible: false
+  }
+];

@@ -17,7 +17,7 @@ import {
   reserveFilesForAttachment,
   saveBuffer
 } from "../storage.js";
-import { sendValidationErrors, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
+import { sendValidationErrors, validContactNumber, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
 import { HttpError } from "../errors.js";
 import { maxPdfBytes, prepareUpload, safeFileName } from "../uploads.js";
 import { createInitialSettings } from "../defaults.js";
@@ -43,7 +43,8 @@ function validSettings(value) {
       || !isPlainObject(value.communication) || !isPlainObject(value.offer)) return false;
   const textFields = ["name", "positioning", "email", "linkedin", "booking", "seoTitle", "seoDescription", "ndaText", "about"];
   if (!textFields.every((field) => typeof value[field] === "string")) return false;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) return false;
+  if (!["phone", "whatsapp"].every((field) => value[field] === undefined || validContactNumber(value[field]))) return false;
+  if (!value.email.startsWith("[") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) return false;
   if (!validHttpsLink(value.linkedin) || !validHttpsLink(value.booking)) return false;
   if (!["hours", "overlap"].every((field) => typeof value.availability[field] === "string")) return false;
   if (!["daily", "weekly", "responseTime"].every((field) => typeof value.communication[field] === "string")) return false;
@@ -59,10 +60,10 @@ function validSettings(value) {
       || !validateTextArray(value.tools, 100)
       || !validateTextArray(value.offer.includes, 300)) return false;
   const requiredLimits = { name: 120, positioning: 500, email: 254, seoTitle: 200, seoDescription: 320, ndaText: 500, about: 1500 };
-  const optionalLimits = { linkedin: 500, booking: 500 };
+  const optionalLimits = { linkedin: 500, booking: 500, phone: 32, whatsapp: 32 };
   return typeof value.videoEmbedUrl === "string" && value.videoEmbedUrl.length <= 500
     && Object.entries(requiredLimits).every(([key, limit]) => value[key].trim().length > 0 && value[key].length <= limit)
-    && Object.entries(optionalLimits).every(([key, limit]) => value[key].length <= limit);
+    && Object.entries(optionalLimits).every(([key, limit]) => value[key] === undefined || value[key].length <= limit);
 }
 
 function validService(value) {
@@ -90,18 +91,15 @@ async function removeIfUnreferenced(ids) {
 
 router.post(
   "/login",
-  [
-    body("email").trim().isEmail().normalizeEmail().isLength({ max: 254 }),
-    body("password").isString().isLength({ min: 1, max: 200 })
-  ],
+  body("password").isString().isLength({ min: 1, max: 200 }),
   sendValidationErrors,
   async (req, res) => {
-    const result = await validateAdminLogin(req.body.email, req.body.password);
+    const result = await validateAdminLogin(req.body.password);
     if (!result.ok) {
       return res.status(result.locked ? 423 : 401).json({
         error: result.locked
           ? "Too many unsuccessful attempts. Try again in 15 minutes."
-          : "Email or password is incorrect."
+          : "Password is incorrect."
       });
     }
     const secure = process.env.NODE_ENV === "production";

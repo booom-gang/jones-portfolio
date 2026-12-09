@@ -10,9 +10,9 @@ import mongoose from "mongoose";
 import adminRoutes from "./routes/admin.js";
 import publicRoutes from "./routes/public.js";
 import { ensureInitialAdmin } from "./auth.js";
-import { defaultSettings } from "./defaults.js";
+import { defaultProjects, defaultServices, defaultSettings } from "./defaults.js";
 import { HttpError } from "./errors.js";
-import { Settings } from "./models.js";
+import { Project, Service, Settings } from "./models.js";
 import {
   assertStorageEnvironment,
   cleanupPendingFiles,
@@ -155,6 +155,7 @@ async function start() {
     serverSelectionTimeoutMS: 15000
   });
   await ensureInitialAdmin();
+  await ensureTemplateContent();
   await reconcileFileStatuses();
   const runCleanup = async (reason) => {
     try {
@@ -172,6 +173,19 @@ async function start() {
   app.listen(port, () => {
     console.log(`Portfolio service listening on port ${port}.`);
   });
+}
+
+async function ensureTemplateContent() {
+  if (await Settings.exists({ key: "main" })) return;
+
+  for (const service of defaultServices) {
+    await Service.updateOne({ title: service.title }, { $setOnInsert: service }, { upsert: true });
+  }
+  for (const project of defaultProjects) {
+    await Project.updateOne({ slug: project.slug }, { $setOnInsert: project }, { upsert: true });
+  }
+  await Settings.updateOne({ key: "main" }, { $setOnInsert: defaultSettings }, { upsert: true });
+  console.log("Created editable portfolio placeholders. Update them from the public site in admin mode.");
 }
 
 start().catch((error) => {

@@ -16,18 +16,22 @@ export function readCachedContent() {
   }
 }
 
+export function writeCachedContent(content) {
+  try {
+    window.localStorage.setItem(contentCacheKey, JSON.stringify(content));
+  } catch {
+    // The in-memory content remains available when browser storage is unavailable or full.
+  }
+}
+
 export async function fetchPublicContent() {
-  const response = await fetch("/api/content", { headers: { Accept: "application/json" } });
+  const response = await fetch("/api/content", { cache: "no-store", headers: { Accept: "application/json" } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || "Portfolio content could not be loaded.");
   if (!payload.settings || !Array.isArray(payload.services) || !Array.isArray(payload.projects) || !Array.isArray(payload.testimonials)) {
     throw new Error("The server returned incomplete portfolio content.");
   }
-  try {
-    window.localStorage.setItem(contentCacheKey, JSON.stringify(payload));
-  } catch {
-    // The current response remains usable when browser storage is unavailable or full.
-  }
+  writeCachedContent(payload);
   return payload;
 }
 

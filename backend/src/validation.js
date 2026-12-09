@@ -51,3 +51,10 @@ export function validHttpsLink(value) {
     return false;
   }
 }
+
+export function validContactNumber(value) {
+  if (typeof value !== "string" || value.length > 32) return false;
+  if (!value || (value.startsWith("[") && value.endsWith("]"))) return true;
+  const digits = value.replace(/\D/g, "");
+  return /^\+?[\d\s().-]+$/.test(value) && digits.length >= 7 && digits.length <= 15;
+}

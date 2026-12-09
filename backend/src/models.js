@@ -7,6 +7,8 @@ const settingsSchema = new Schema({
   name: { type: String, required: true, maxlength: 120 },
   positioning: { type: String, required: true, maxlength: 500 },
   email: { type: String, required: true, maxlength: 254 },
+  phone: { type: String, default: "", maxlength: 32 },
+  whatsapp: { type: String, default: "", maxlength: 32 },
   linkedin: { type: String, default: "", maxlength: 500 },
   booking: { type: String, default: "", maxlength: 500 },
   availability: {
