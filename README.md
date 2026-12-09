@@ -45,7 +45,7 @@ Render's free service may sleep when idle. Browser caching and stale responses h
 
 ## Vercel frontend with Render API
 
-The Vercel setup serves the Vite frontend from `frontend/dist` and rewrites `/api/*` requests to the existing Render service. Keep the Vercel project's root directory at the repository root so it reads `vercel.json`; connect it to `booom-gang/jones-portfolio`, not another repository. The rewrite currently targets `https://executive-va-portfolio.onrender.com`; update `vercel.json` if the Render service URL changes.
+The Vercel setup serves the Vite frontend and rewrites `/api/*` requests to the existing Render service. Import the `frontend` Vite application as a standalone project and set its root directory to `frontend`; this lets Vercel read `frontend/vercel.json`. Connect it to `booom-gang/jones-portfolio`, not another repository. The rewrite currently targets `https://executive-va-portfolio.onrender.com`; update `frontend/vercel.json` if the Render service URL changes.
 
 Set `FRONTEND_ORIGINS` on Render to the exact public Vercel origin, for example `https://your-project.vercel.app` (no path or trailing slash). Separate additional trusted production/custom origins with commas. Do not allow arbitrary origins. Add the same exact Vercel origin to `r2-cors.json` and apply the CORS settings to the private R2 bucket so direct video uploads work. Vercel's `allowScripts` install message is a warning; look further down the deployment log for the actual build result.
 
