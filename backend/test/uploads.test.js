@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { fileTypeFromBuffer } from "file-type";
 import { prepareUpload } from "../src/uploads.js";
@@ -25,6 +26,28 @@ test("image uploads become bounded WebP files with a small preview", async () =>
   assert.ok(previewImage.width <= 480);
   assert.ok(previewImage.height <= 320);
   assert.equal(mainImage.exif, undefined);
+});
+
+test("images larger than 10 MB are accepted under the 25 MB image limit", async () => {
+  const width = 2800;
+  const height = 2800;
+  const source = await sharp(randomBytes(width * height * 3), {
+    raw: { width, height, channels: 3 }
+  }).png({ compressionLevel: 0 }).toBuffer();
+
+  assert.ok(source.length > 10 * 1024 * 1024);
+  const prepared = await prepareUpload(source, "large-thumbnail.png");
+  assert.equal(prepared.metadata.kind, "image");
+});
+
+test("images above 25 MB are rejected before processing", async () => {
+  const validPng = await sharp({
+    create: { width: 1, height: 1, channels: 3, background: "#ffffff" }
+  }).png().toBuffer();
+  const source = Buffer.alloc(25 * 1024 * 1024 + 1);
+  validPng.copy(source);
+
+  await assert.rejects(prepareUpload(source, "oversized.png"), { status: 413 });
 });
 
 test("SVG uploads are rejected", async () => {

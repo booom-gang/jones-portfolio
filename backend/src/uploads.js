@@ -4,7 +4,8 @@ import sharp from "sharp";
 import { HttpError } from "./errors.js";
 
 export const maxPdfBytes = 10 * 1024 * 1024;
-export const maxImageBytes = 1 * 1024 * 1024;
+export const maxImageBytes = 25 * 1024 * 1024;
+export const maxUploadBytes = Math.max(maxPdfBytes, maxImageBytes);
 const pdfCountTimeoutMs = 5000;
 const imageMimeTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -44,7 +45,7 @@ export async function prepareUpload(buffer, originalName) {
 
   if (imageMimeTypes.has(detected?.mime)) {
     if (buffer.length > maxImageBytes) {
-      throw new HttpError(413, "Images must be no larger than 1 MB.");
+      throw new HttpError(413, "Images must be no larger than 25 MB.");
     }
     try {
       const source = sharp(buffer, { limitInputPixels: 40_000_000, failOn: "error" }).rotate();

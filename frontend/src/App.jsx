@@ -161,7 +161,7 @@ function NewProjectDialog({ onSave, onClose }) {
         <label className="editor-field">Result<textarea rows="2" maxLength="300" value={project.result} onChange={(event) => setProject({ ...project, result: event.target.value })} required /></label>
         <div className="editor-file-grid">
           <label className="editor-field">Project PDF (10 MB max)<input type="file" accept="application/pdf,.pdf" onChange={(event) => setPdf(event.target.files?.[0] || null)} /></label>
-          <label className="editor-field">Thumbnail image (1 MB max)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setThumbnail(event.target.files?.[0] || null)} /></label>
+          <label className="editor-field">Thumbnail image (25 MB max)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setThumbnail(event.target.files?.[0] || null)} /></label>
         </div>
         <p className="form-note">The project starts hidden. Add both files before making it visible.</p>
         {error && <p className="admin-error" role="alert">{error}</p>}
@@ -384,6 +384,12 @@ function ProjectCard({
 }) {
   const pdfInput = useRef(null);
   const thumbnailInput = useRef(null);
+  const hasProjectFiles = Boolean(project.pdfFileId && project.thumbnailFileId);
+  const visibilityMessage = project.visible
+    ? "Published on your site."
+    : hasProjectFiles
+      ? "Ready to publish. Visitors cannot see it yet."
+      : "Draft only. Upload both a PDF and thumbnail, then publish it.";
   const pageSize = project.fileSize
     ? `${project.pageCount} ${project.pageCount === 1 ? "page" : "pages"} · ${(project.fileSize / (1024 * 1024)).toFixed(2)} MB`
     : "";
@@ -407,11 +413,12 @@ function ProjectCard({
         }} />
         <button className="text-button" type="button" onClick={() => thumbnailInput.current?.click()}>{project.thumbnailFileId ? "Replace thumbnail" : "Upload thumbnail"}</button>
         <button className="text-button" type="button" onClick={() => pdfInput.current?.click()}>{project.pdfFileId ? "Replace PDF" : "Upload PDF"}</button>
-        <button className="text-button" type="button" disabled={!project.pdfFileId || !project.thumbnailFileId} onClick={() => onToggleVisibility(project)}>{project.visible ? "Hide project" : "Show project"}</button>
+        <button className="text-button" type="button" disabled={!hasProjectFiles} onClick={() => onToggleVisibility(project)}>{project.visible ? "Unpublish project" : "Publish project"}</button>
         <button className="text-button" type="button" onClick={() => onMove(project, -1)} aria-label={`Move ${project.title} earlier`}>Move up</button>
         <button className="text-button" type="button" onClick={() => onMove(project, 1)} aria-label={`Move ${project.title} later`}>Move down</button>
         <button className="text-button danger-text" type="button" onClick={() => onDelete(project)}>Delete</button>
       </div>}
+      {editing && <p className={`project-visibility-status${project.visible ? " is-published" : ""}`} role="status">{visibilityMessage}</p>}
       <div className="project-card-body">
         <div className="project-tags"><span className="tag">Sample project</span><span className="fictional-note">Fictional scenario</span></div>
         <h3><EditableText enabled={editing} label="project title" onEdit={() => onEditField(project, "title")}>{project.title}</EditableText></h3>
@@ -497,6 +504,7 @@ function HomePage({
   const { settings, services, projects, testimonials } = content || {};
   usePageMetadata(settings);
   if (!content) return <ContentState loading={loading} error={error} retry={retry} hasData={false} />;
+  const projectList = editing ? editorProjects : projects;
   const videoUrl = safeVideoEmbed(settings.videoEmbedUrl);
   const emailTarget = hasContactValue(settings.email) ? `mailto:${settings.email}` : "";
   const mailto = emailTarget || "#contact";
@@ -587,8 +595,8 @@ function HomePage({
               <p>Every example uses made-up people and companies. These are sample projects, not client work.</p>
             </div>
             {editing && <button className="button button-outline inline-add-button" type="button" onClick={onAddProject}>Add a project</button>}
-            <div className="project-grid">
-              {(editing ? editorProjects : projects).map((project) => <ProjectCard
+            {projectList.length > 0 ? <div className="project-grid">
+              {projectList.map((project) => <ProjectCard
                 project={project}
                 compact
                 editing={editing}
@@ -600,7 +608,9 @@ function HomePage({
                 onDelete={onDeleteProject}
                 key={project._id || project.slug}
               />)}
-            </div>
+            </div> : <p className="project-empty-state">
+              {editing ? "No project samples yet. Add one, upload its PDF and thumbnail, then publish it." : "Project samples are being prepared and will appear here soon."}
+            </p>}
             <div className="section-action"><Link className="button button-outline" to="/projects">See all projects</Link></div>
           </div>
         </section>
@@ -735,6 +745,7 @@ function ProjectsPage({
   onUploadPdf, onUploadThumbnail, onToggleProject, onMoveProject, onDeleteProject
 }) {
   const settings = content?.settings;
+  const projectList = editing ? editorProjects : content?.projects || [];
   usePageMetadata(settings, " | Projects");
   if (!content) return <ContentState loading={loading} error={error} retry={retry} hasData={false} />;
   return (
@@ -749,8 +760,8 @@ function ProjectsPage({
           <p>Every example uses made-up people and companies. These are fictional scenarios, not client work.</p>
         </div>
         {editing && <button className="button button-outline inline-add-button" type="button" onClick={onAddProject}>Add a project</button>}
-        <div className="project-grid project-grid-full">
-          {(editing ? editorProjects : content.projects).map((project) => <ProjectCard
+        {projectList.length > 0 ? <div className="project-grid project-grid-full">
+          {projectList.map((project) => <ProjectCard
             project={project}
             editing={editing}
             onEditField={onEditProject}
@@ -761,7 +772,9 @@ function ProjectsPage({
             onDelete={onDeleteProject}
             key={project._id || project.slug}
           />)}
-        </div>
+        </div> : <p className="project-empty-state">
+          {editing ? "No project samples yet. Add one, upload its PDF and thumbnail, then publish it." : "Project samples are being prepared and will appear here soon."}
+        </p>}
       </main>
       <SiteFooter
         settings={settings}
@@ -1004,10 +1017,14 @@ export default function App() {
       : [...current, saved]);
     applyContent((current) => {
       const publicProjects = current.projects.filter((item) => item._id !== saved._id);
-      if (saved.visible && saved.pdfFileId) publicProjects.push(saved);
+      if (saved.visible && saved.pdfFileId && saved.thumbnailFileId) publicProjects.push(saved);
       return { ...current, projects: publicProjects.sort((a, b) => a.order - b.order) };
     });
-    setNotice("Project saved.");
+    if (Object.prototype.hasOwnProperty.call(patch, "visible")) {
+      setNotice(saved.visible ? "Project published." : "Project unpublished.");
+    } else {
+      setNotice(saved.visible ? "Project updated." : "Project saved as a draft.");
+    }
     return saved;
   }
 

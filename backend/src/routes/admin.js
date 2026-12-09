@@ -19,7 +19,7 @@ import {
 } from "../storage.js";
 import { sendValidationErrors, validContactNumber, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
 import { HttpError } from "../errors.js";
-import { maxPdfBytes, prepareUpload, safeFileName } from "../uploads.js";
+import { maxUploadBytes, prepareUpload, safeFileName } from "../uploads.js";
 import { createInitialSettings } from "../defaults.js";
 
 const router = Router();
@@ -27,7 +27,7 @@ const maxVideoBytes = 250 * 1024 * 1024;
 const videoMimeTypes = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: maxPdfBytes, files: 1 }
+  limits: { fileSize: maxUploadBytes, files: 1 }
 });
 
 function assertBody(isValid, message) {
