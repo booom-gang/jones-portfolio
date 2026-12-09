@@ -1,0 +1,407 @@
+import { Router } from "express";
+import bcrypt from "bcrypt";
+import { body } from "express-validator";
+import mongoose from "mongoose";
+import multer from "multer";
+import pdfParse from "pdf-parse";
+import { fileTypeFromBuffer } from "file-type";
+import { Admin, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
+import { authCookieName, createAdminToken, validateAdminLogin } from "../auth.js";
+import { requireAdmin, requireSameOrigin } from "../middleware.js";
+import { deleteFile, saveBuffer } from "../storage.js";
+import { sendValidationErrors, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
+import { HttpError } from "../errors.js";
+
+const router = Router();
+const maxPdfBytes = 10 * 1024 * 1024;
+const maxImageBytes = 1 * 1024 * 1024;
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: maxPdfBytes, files: 1 }
+});
+
+function assertBody(isValid, message) {
+  if (!isValid) throw new HttpError(400, message);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validSettings(value) {
+  if (!isPlainObject(value) || !isPlainObject(value.availability)
+      || !isPlainObject(value.communication) || !isPlainObject(value.offer)) return false;
+  const textFields = ["name", "positioning", "email", "linkedin", "booking", "seoTitle", "seoDescription", "ndaText", "about"];
+  if (!textFields.every((field) => typeof value[field] === "string")) return false;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) return false;
+  if (!validHttpsLink(value.linkedin) || !validHttpsLink(value.booking)) return false;
+  if (!["hours", "overlap"].every((field) => typeof value.availability[field] === "string")) return false;
+  if (!["daily", "weekly", "responseTime"].every((field) => typeof value.communication[field] === "string")) return false;
+  if (!["title", "price", "slots", "text"].every((field) => typeof value.offer[field] === "string")) return false;
+  if (!["hours", "overlap"].every((field) => value.availability[field].length <= 200)) return false;
+  if (!["daily", "weekly", "responseTime"].every((field) => value.communication[field].length <= 500)) return false;
+  const offerLimits = { title: 120, price: 120, slots: 240, text: 1000 };
+  if (!Object.entries(offerLimits).every(([field, limit]) => value.offer[field].length <= limit)) return false;
+  if (!validVideoUrl(value.videoEmbedUrl || "")) return false;
+  if (!validateTextArray(value.onboardingSteps, 500)
+      || !validateTextArray(value.confidentiality, 500)
+      || !validateTextArray(value.tools, 100)
+      || !validateTextArray(value.offer.includes, 300)) return false;
+  const requiredLimits = { name: 120, positioning: 500, email: 254, seoTitle: 200, seoDescription: 320, ndaText: 500, about: 1500 };
+  const optionalLimits = { linkedin: 500, booking: 500 };
+  return typeof value.videoEmbedUrl === "string" && value.videoEmbedUrl.length <= 500
+    && Object.entries(requiredLimits).every(([key, limit]) => value[key].trim().length > 0 && value[key].length <= limit)
+    && Object.entries(optionalLimits).every(([key, limit]) => value[key].length <= limit);
+}
+
+function validService(value) {
+  return isPlainObject(value)
+    && typeof value.title === "string" && value.title.trim().length > 0 && value.title.length <= 120
+    && typeof value.outcome === "string" && value.outcome.trim().length > 0 && value.outcome.length <= 300
+    && ["mail", "calendar", "plane", "notes", "search", "folder"].includes(value.icon)
+    && Number.isInteger(Number(value.order)) && Number(value.order) >= 0;
+}
+
+function validProject(value) {
+  return isPlainObject(value)
+    && typeof value.slug === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.slug) && value.slug.length <= 180
+    && typeof value.title === "string" && value.title.trim().length > 0 && value.title.length <= 160
+    && ["problem", "whatIDid", "result"].every((key) => typeof value[key] === "string" && value[key].trim().length > 0 && value[key].length <= 300)
+    && typeof value.visible === "boolean"
+    && Number.isInteger(Number(value.order)) && Number(value.order) >= 0;
+}
+
+async function removeIfUnreferenced(ids) {
+  for (const id of new Set(ids.filter(Boolean).map(String))) {
+    const objectId = new mongoose.Types.ObjectId(id);
+    const [projectRef, settingsRef] = await Promise.all([
+      Project.exists({ $or: [{ pdfFileId: objectId }, { thumbnailFileId: objectId }] }),
+      Settings.exists({ headshotFileId: objectId })
+    ]);
+    if (!projectRef && !settingsRef) await deleteFile(objectId);
+  }
+}
+
+router.post(
+  "/login",
+  [
+    body("email").trim().isEmail().normalizeEmail().isLength({ max: 254 }),
+    body("password").isString().isLength({ min: 1, max: 200 })
+  ],
+  sendValidationErrors,
+  async (req, res) => {
+    const result = await validateAdminLogin(req.body.email, req.body.password);
+    if (!result.ok) {
+      return res.status(result.locked ? 423 : 401).json({
+        error: result.locked
+          ? "Too many unsuccessful attempts. Try again in 15 minutes."
+          : "Email or password is incorrect."
+      });
+    }
+    const secure = process.env.NODE_ENV === "production";
+    res.cookie(authCookieName, createAdminToken(result.admin), {
+      httpOnly: true,
+      secure,
+      sameSite: "strict",
+      maxAge: 8 * 60 * 60 * 1000,
+      path: "/"
+    });
+    return res.json({ admin: { email: result.admin.email } });
+  }
+);
+
+router.use(requireAdmin);
+router.use(requireSameOrigin);
+
+router.post("/logout", (_req, res) => {
+  res.clearCookie(authCookieName, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/"
+  });
+  return res.json({ message: "You have been signed out." });
+});
+
+router.get("/me", async (req, res) => {
+  const admin = await Admin.findById(req.admin.sub).select("email").lean();
+  if (!admin) return res.status(401).json({ error: "Admin account was not found." });
+  return res.json({ admin });
+});
+
+router.get("/settings", async (_req, res) => {
+  const settings = await Settings.findOne({ key: "main" }).lean();
+  return settings ? res.json({ settings }) : res.status(404).json({ error: "Site settings have not been seeded." });
+});
+
+router.put(
+  "/settings",
+  body().custom((value) => validSettings(value) || Promise.reject(new Error("Settings are incomplete or contain invalid values."))),
+  sendValidationErrors,
+  async (req, res) => {
+    const { key: _key, _id: _id, __v: _version, createdAt: _createdAt, updatedAt: _updatedAt, ...fields } = req.body;
+    const current = await Settings.findOne({ key: "main" });
+    if (!current) return res.status(404).json({ error: "Site settings have not been seeded." });
+
+    const previousHeadshot = current.headshotFileId;
+    if (fields.headshotFileId) {
+      assertBody(mongoose.isValidObjectId(fields.headshotFileId), "Headshot file ID is invalid.");
+      fields.headshotFileId = new mongoose.Types.ObjectId(fields.headshotFileId);
+      const file = await StoredFile.findById(fields.headshotFileId).lean();
+      assertBody(file?.metadata?.kind === "image", "Headshot must be an uploaded image.");
+    } else {
+      fields.headshotFileId = null;
+    }
+    Object.assign(current, fields);
+    await current.save();
+    await removeIfUnreferenced([previousHeadshot]);
+    return res.json({ settings: current });
+  }
+);
+
+router.get("/services", async (_req, res) => {
+  const services = await Service.find().sort({ order: 1, _id: 1 }).lean();
+  return res.json({ services });
+});
+
+router.post(
+  "/services",
+  body().custom((value) => validService(value) || Promise.reject(new Error("Service title, outcome, icon, or order is invalid."))),
+  sendValidationErrors,
+  async (req, res) => res.status(201).json({ service: await Service.create(req.body) })
+);
+
+router.put("/services/reorder", async (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids) || !ids.every(mongoose.isValidObjectId)) {
+    return res.status(400).json({ error: "Provide a list of valid service IDs." });
+  }
+  await Promise.all(ids.map((id, order) => Service.updateOne({ _id: id }, { $set: { order } })));
+  return res.json({ services: await Service.find().sort({ order: 1, _id: 1 }).lean() });
+});
+
+router.put(
+  "/services/:id",
+  body().custom((value) => validService(value) || Promise.reject(new Error("Service title, outcome, icon, or order is invalid."))),
+  sendValidationErrors,
+  async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Service not found." });
+    const service = await Service.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    return service ? res.json({ service }) : res.status(404).json({ error: "Service not found." });
+  }
+);
+
+router.delete("/services/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Service not found." });
+  const result = await Service.findByIdAndDelete(req.params.id);
+  return result ? res.json({ message: "Service deleted." }) : res.status(404).json({ error: "Service not found." });
+});
+
+router.get("/projects", async (_req, res) => {
+  const projects = await Project.find().sort({ order: 1, _id: 1 }).lean();
+  return res.json({ projects });
+});
+
+router.post(
+  "/projects",
+  body().custom((value) => validProject(value) || Promise.reject(new Error("Project fields are invalid."))),
+  sendValidationErrors,
+  async (req, res) => {
+    const project = await saveProject(null, req.body);
+    return res.status(201).json({ project });
+  }
+);
+
+router.put(
+  "/projects/reorder",
+  async (req, res) => {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || !ids.every(mongoose.isValidObjectId)) {
+      return res.status(400).json({ error: "Provide a list of valid project IDs." });
+    }
+    await Promise.all(ids.map((id, order) => Project.updateOne({ _id: id }, { $set: { order } })));
+    return res.json({ projects: await Project.find().sort({ order: 1, _id: 1 }).lean() });
+  }
+);
+
+router.put(
+  "/projects/:id",
+  body().custom((value) => validProject(value) || Promise.reject(new Error("Project fields are invalid."))),
+  sendValidationErrors,
+  async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Project not found." });
+    const project = await saveProject(req.params.id, req.body);
+    return project ? res.json({ project }) : res.status(404).json({ error: "Project not found." });
+  }
+);
+
+router.delete("/projects/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Project not found." });
+  const project = await Project.findByIdAndDelete(req.params.id);
+  if (!project) return res.status(404).json({ error: "Project not found." });
+  await removeIfUnreferenced([project.pdfFileId, project.thumbnailFileId]);
+  return res.json({ message: "Project deleted." });
+});
+
+async function saveProject(id, data) {
+  const current = id ? await Project.findById(id) : new Project();
+  if (!current) return null;
+  const oldFiles = [current.pdfFileId, current.thumbnailFileId];
+  const fields = { ...data };
+  for (const field of ["pdfFileId", "thumbnailFileId"]) {
+    if (!fields[field]) {
+      fields[field] = null;
+      continue;
+    }
+    if (!mongoose.isValidObjectId(fields[field])) {
+      throw new HttpError(400, `The uploaded ${field === "pdfFileId" ? "PDF" : "thumbnail"} is invalid.`);
+    }
+    fields[field] = new mongoose.Types.ObjectId(fields[field]);
+  }
+  if (fields.visible && (!fields.pdfFileId || !fields.thumbnailFileId)) {
+    throw new Error("A visible project needs a PDF and a thumbnail.");
+  }
+  let pageCount = null;
+  let fileSize = null;
+  if (fields.pdfFileId) {
+    const pdf = await StoredFile.findById(fields.pdfFileId).lean();
+    assertBody(pdf?.metadata?.kind === "pdf", "The project file must be a validated PDF upload.");
+    pageCount = pdf.metadata.pageCount;
+    fileSize = pdf.length;
+  }
+  if (fields.thumbnailFileId) {
+    const thumbnail = await StoredFile.findById(fields.thumbnailFileId).lean();
+    assertBody(thumbnail?.metadata?.kind === "image", "The project thumbnail must be a validated image upload.");
+  }
+  Object.assign(current, fields, { pageCount, fileSize });
+  await current.save();
+  await removeIfUnreferenced(oldFiles);
+  return current;
+}
+
+router.post("/files", upload.single("file"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Choose one PDF or image to upload." });
+  const detected = await fileTypeFromBuffer(req.file.buffer);
+  const isPdf = detected?.mime === "application/pdf" && detected.ext === "pdf";
+  const isImage = ["image/jpeg", "image/png", "image/webp"].includes(detected?.mime);
+  if (!isPdf && !isImage) {
+    return res.status(415).json({ error: "Only genuine PDF, JPG, PNG, or WebP files are accepted." });
+  }
+  if (isImage && req.file.size > maxImageBytes) {
+    return res.status(413).json({ error: "Images must be no larger than 1 MB." });
+  }
+
+  let pageCount = null;
+  if (isPdf) {
+    try {
+      const parsed = await pdfParse(req.file.buffer);
+      pageCount = parsed.numpages;
+      if (!Number.isInteger(pageCount) || pageCount < 1) throw new Error("No pages were found.");
+    } catch {
+      return res.status(422).json({ error: "The PDF could not be read. Use a valid, unencrypted PDF." });
+    }
+  }
+
+  const cleanName = req.file.originalname.replace(/[^\w.-]+/g, "-").slice(0, 120) || "upload";
+  const id = await saveBuffer(req.file.buffer, cleanName, {
+    kind: isPdf ? "pdf" : "image",
+    mimeType: detected.mime,
+    pageCount,
+    originalName: cleanName
+  });
+  return res.status(201).json({
+    file: { id: String(id), name: cleanName, kind: isPdf ? "pdf" : "image", mimeType: detected.mime, pageCount, size: req.file.size }
+  });
+});
+
+router.delete("/files/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "File not found." });
+  const id = new mongoose.Types.ObjectId(req.params.id);
+  const [projectRef, settingsRef] = await Promise.all([
+    Project.exists({ $or: [{ pdfFileId: id }, { thumbnailFileId: id }] }),
+    Settings.exists({ headshotFileId: id })
+  ]);
+  if (projectRef || settingsRef) return res.status(409).json({ error: "This file is still in use." });
+  const file = await StoredFile.findById(id).lean();
+  if (!file) return res.status(404).json({ error: "File not found." });
+  await deleteFile(id);
+  return res.json({ message: "Unused file deleted." });
+});
+
+router.get("/testimonials", async (_req, res) => {
+  const testimonials = await Testimonial.find().sort({ createdAt: -1 }).lean();
+  return res.json({ testimonials });
+});
+
+function validTestimonial(value) {
+  return isPlainObject(value)
+    && typeof value.quote === "string" && value.quote.trim().length > 0 && value.quote.length <= 1200
+    && typeof value.name === "string" && value.name.trim().length > 0 && value.name.length <= 120
+    && typeof value.role === "string" && value.role.trim().length > 0 && value.role.length <= 160
+    && typeof value.approved === "boolean";
+}
+
+router.post(
+  "/testimonials",
+  body().custom((value) => validTestimonial(value) || Promise.reject(new Error("Testimonial fields are invalid."))),
+  sendValidationErrors,
+  async (req, res) => res.status(201).json({ testimonial: await Testimonial.create(req.body) })
+);
+
+router.put(
+  "/testimonials/:id",
+  body().custom((value) => validTestimonial(value) || Promise.reject(new Error("Testimonial fields are invalid."))),
+  sendValidationErrors,
+  async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Testimonial not found." });
+    const testimonial = await Testimonial.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    return testimonial ? res.json({ testimonial }) : res.status(404).json({ error: "Testimonial not found." });
+  }
+);
+
+router.delete("/testimonials/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Testimonial not found." });
+  const testimonial = await Testimonial.findByIdAndDelete(req.params.id);
+  return testimonial ? res.json({ message: "Testimonial deleted." }) : res.status(404).json({ error: "Testimonial not found." });
+});
+
+router.get("/messages", async (_req, res) => {
+  const messages = await Message.find().sort({ createdAt: -1 }).lean();
+  return res.json({ messages });
+});
+
+router.patch("/messages/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id) || typeof req.body.read !== "boolean") {
+    return res.status(400).json({ error: "Message ID or read status is invalid." });
+  }
+  const message = await Message.findByIdAndUpdate(req.params.id, { read: req.body.read }, { new: true });
+  return message ? res.json({ message }) : res.status(404).json({ error: "Message not found." });
+});
+
+router.delete("/messages/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Message not found." });
+  const message = await Message.findByIdAndDelete(req.params.id);
+  return message ? res.json({ message: "Message deleted." }) : res.status(404).json({ error: "Message not found." });
+});
+
+router.put("/password", async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (typeof currentPassword !== "string" || typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 200) {
+    return res.status(400).json({ error: "Enter the current password and a new password of at least 12 characters." });
+  }
+  const admin = await Admin.findById(req.admin.sub);
+  if (!admin || !(await bcrypt.compare(currentPassword, admin.passwordHash))) {
+    return res.status(401).json({ error: "Current password is incorrect." });
+  }
+  admin.passwordHash = await bcrypt.hash(newPassword, 12);
+  await admin.save();
+  res.clearCookie(authCookieName, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/"
+  });
+  return res.json({ message: "Password updated. Sign in again with the new password." });
+});
+
+export default router;

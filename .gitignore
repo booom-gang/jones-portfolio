@@ -1,0 +1,9 @@
+node_modules/
+frontend/dist/
+.env
+.env.*
+!.env.example
+backend/.env
+backend/seed-files/
+npm-debug.log*
+coverage/

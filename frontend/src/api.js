@@ -1,0 +1,57 @@
+const contentCacheKey = "eva-portfolio-public-content-v1";
+
+export function readCachedContent() {
+  try {
+    const stored = window.localStorage.getItem(contentCacheKey);
+    const parsed = stored ? JSON.parse(stored) : null;
+    return parsed
+      && parsed.settings
+      && Array.isArray(parsed.services)
+      && Array.isArray(parsed.projects)
+      && Array.isArray(parsed.testimonials)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPublicContent() {
+  const response = await fetch("/api/content", { headers: { Accept: "application/json" } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || "Portfolio content could not be loaded.");
+  if (!payload.settings || !Array.isArray(payload.services) || !Array.isArray(payload.projects) || !Array.isArray(payload.testimonials)) {
+    throw new Error("The server returned incomplete portfolio content.");
+  }
+  try {
+    window.localStorage.setItem(contentCacheKey, JSON.stringify(payload));
+  } catch {
+    // The current response remains usable when browser storage is unavailable or full.
+  }
+  return payload;
+}
+
+export async function apiRequest(url, options = {}) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+    headers: {
+      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      Accept: "application/json",
+      ...options.headers
+    }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload.error || "The request could not be completed.");
+    error.status = response.status;
+    error.details = payload.details || [];
+    error.messageSaved = payload.messageSaved === true;
+    throw error;
+  }
+  return payload;
+}
+
+export function jsonOptions(method, body) {
+  return { method, body: JSON.stringify(body) };
+}
