@@ -15,7 +15,11 @@ export function requireAdmin(req, res, next) {
 
 export function requireSameOrigin(req, res, next) {
   const origin = req.get("origin");
-  if (origin && origin !== `${req.protocol}://${req.get("host")}`) {
+  const configuredOrigins = (process.env.FRONTEND_ORIGINS || "")
+    .split(",")
+    .map((value) => value.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  if (origin && origin !== `${req.protocol}://${req.get("host")}` && !configuredOrigins.includes(origin)) {
     return res.status(403).json({ error: "This request was not accepted." });
   }
   return next();
