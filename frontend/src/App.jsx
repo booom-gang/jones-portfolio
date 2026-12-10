@@ -136,40 +136,6 @@ function LoginDialog({ onLogin, onClose }) {
   );
 }
 
-function PasswordDialog({ onSubmit, onClose }) {
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      await onSubmit(password);
-    } finally {
-      setBusy(false);
-      setPassword("");
-    }
-  }
-
-  return (
-    <div className="editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <form className="editor-dialog" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="admin-confirm-title">
-        <p className="eyebrow">Confirm this change</p>
-        <h2 id="admin-confirm-title">Enter admin password</h2>
-        <label className="editor-field">
-          Admin password
-          <input autoFocus type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-        </label>
-        <p className="form-note">Your password is used only while this change is processed and is not saved in this browser.</p>
-        <div className="editor-actions">
-          <button className="button" type="submit" disabled={busy}>{busy ? "Verifying…" : "Confirm and continue"}</button>
-          <button className="text-button" type="button" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
 function EditDialog({ config, onClose }) {
   const [value, setValue] = useState(config.value);
   const [busy, setBusy] = useState(false);
@@ -707,7 +673,7 @@ function HomePage({
         <div>
           <p className="eyebrow">Private editing</p>
           <h2 id="admin-page-title">Portfolio admin</h2>
-          <p>Changes are protected by your admin password. You’ll confirm it for each save, upload, reorder, or delete.</p>
+          <p>Changes are protected by the admin password you entered for this page session. Sign out when you’re finished.</p>
         </div>
         <Link className="text-link" to="/">View public site</Link>
       </section>}
@@ -967,14 +933,12 @@ export default function App() {
   const [admin, setAdmin] = useState(null);
   const [editing, setEditing] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [editorServices, setEditorServices] = useState([]);
   const [editorProjects, setEditorProjects] = useState([]);
   const [editorTestimonials, setEditorTestimonials] = useState([]);
   const [notice, setNotice] = useState("");
-  const passwordPrompt = useRef(null);
-  const activeAdminPassword = useRef(null);
+  const adminPassword = useRef(null);
 
   function applyContent(update) {
     publicContent.setData((current) => {
@@ -985,34 +949,14 @@ export default function App() {
     });
   }
 
-  function requestAdminPassword() {
-    return new Promise((resolve) => {
-      passwordPrompt.current = resolve;
-      setPasswordDialogOpen(true);
-    });
-  }
-
-  function resolvePasswordPrompt(password = null) {
-    const resolve = passwordPrompt.current;
-    passwordPrompt.current = null;
-    setPasswordDialogOpen(false);
-    resolve?.(password);
-  }
-
-  async function withAdminPassword(action) {
-    const password = await requestAdminPassword();
-    if (!password) throw new Error("Admin password entry was cancelled.");
-    activeAdminPassword.current = password;
-    try {
-      return await action();
-    } finally {
-      activeAdminPassword.current = null;
-    }
+  async function withAdminSession(action) {
+    if (!adminPassword.current) throw new Error("Sign in to the admin page to continue.");
+    return action();
   }
 
   async function adminRequest(url, options = {}, providedPassword = null) {
-    const password = providedPassword || activeAdminPassword.current || await requestAdminPassword();
-    if (!password) throw new Error("Admin password entry was cancelled.");
+    const password = providedPassword || adminPassword.current;
+    if (!password) throw new Error("Sign in to the admin page to continue.");
     return apiRequest(url, {
       ...options,
       headers: {
@@ -1079,7 +1023,7 @@ export default function App() {
       multiline,
       typeAttribute: mode === "email" ? "email" : mode === "tel" ? "tel" : "text",
       maxLength: mode === "lines" ? 6000 : mode === "tel" ? 32 : 1500,
-      onSave: async (draft) => withAdminPassword(async () => {
+      onSave: async (draft) => withAdminSession(async () => {
         const value = mode === "lines"
           ? draft.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
           : draft;
@@ -1099,7 +1043,7 @@ export default function App() {
         { key: "seoTitle", label: "Page title", maxLength: 200 },
         { key: "seoDescription", label: "Search description", maxLength: 320, multiline: true }
       ],
-      onSave: async (value) => withAdminPassword(async () => {
+      onSave: async (value) => withAdminSession(async () => {
         const next = { ...publicContent.data.settings, ...value };
         const result = await adminRequest("/api/admin/settings", jsonOptions("PUT", next));
         applyContent((current) => ({ ...current, settings: result.settings }));
@@ -1118,12 +1062,14 @@ export default function App() {
   async function login(password) {
     const result = await apiRequest("/api/admin/login", jsonOptions("POST", { password }));
     await refreshEditorContent(password);
+    adminPassword.current = password;
     setAdmin(result.admin);
     setEditing(true);
     setLoginOpen(false);
   }
 
   async function logout() {
+    adminPassword.current = null;
     editorProjects.forEach((project) => {
       if (project.pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(project.pdfUrl);
       if (project.thumbnailUrl?.startsWith("blob:")) URL.revokeObjectURL(project.thumbnailUrl);
@@ -1144,7 +1090,7 @@ export default function App() {
       value: service[field],
       multiline: field === "outcome",
       maxLength: field === "title" ? 120 : 300,
-      onSave: (value) => withAdminPassword(() => saveService(service, { [field]: value }))
+      onSave: (value) => withAdminSession(() => saveService(service, { [field]: value }))
     });
   }
 
@@ -1179,7 +1125,7 @@ export default function App() {
       value: project[field],
       multiline: field !== "title",
       maxLength: field === "title" ? 160 : 300,
-      onSave: (value) => withAdminPassword(() => saveProject(project, { [field]: value }))
+      onSave: (value) => withAdminSession(() => saveProject(project, { [field]: value }))
     });
   }
 
@@ -1209,7 +1155,7 @@ export default function App() {
     const saved = projectWithUrls(result.project);
     if (!saved.visible) {
       const previous = editorProjects.find((item) => item._id === saved._id) || project;
-      const password = activeAdminPassword.current;
+      const password = adminPassword.current;
       saved.pdfUrl = previous.pdfUrl?.startsWith("blob:")
         ? previous.pdfUrl
         : saved.pdfFileId
@@ -1295,7 +1241,7 @@ export default function App() {
       const previewUrl = await fetchAdminFileUrl(
         uploaded.id,
         field === "thumbnailFileId" ? "?variant=thumbnail" : "",
-        activeAdminPassword.current
+        adminPassword.current
       );
       setEditorProjects((current) => current.map((item) => item._id === saved._id
         ? { ...item, [field === "pdfFileId" ? "pdfUrl" : "thumbnailUrl"]: previewUrl }
@@ -1417,7 +1363,7 @@ export default function App() {
         { key: "name", label: "Client name", maxLength: 120 },
         { key: "role", label: "Client role", maxLength: 160 }
       ],
-      onSave: (value) => withAdminPassword(() => saveTestimonial(testimonial, field ? { [field]: value } : value))
+      onSave: (value) => withAdminSession(() => saveTestimonial(testimonial, field ? { [field]: value } : value))
     });
   }
 
@@ -1488,19 +1434,19 @@ export default function App() {
     onEditProject: openProjectEditor,
     onAddService: () => setDialog({ type: "new-service" }),
     onAddProject: () => setDialog({ type: "new-project" }),
-    onUploadHeadshot: (file) => withAdminPassword(() => uploadHeadshot(file)).catch((error) => setNotice(error.message)),
-    onUploadIntroVideo: (file) => withAdminPassword(() => uploadIntroVideo(file)).catch((error) => setNotice(error.message)),
-    onUploadPdf: (project, file) => withAdminPassword(() => uploadProjectAsset(project, file, "pdfFileId")).catch((error) => setNotice(error.message)),
-    onUploadThumbnail: (project, file) => withAdminPassword(() => uploadProjectAsset(project, file, "thumbnailFileId")).catch((error) => setNotice(error.message)),
-    onToggleProject: (project) => withAdminPassword(() => toggleProject(project)).catch((error) => setNotice(error.message)),
-    onMoveService: (service, direction) => withAdminPassword(() => moveService(service, direction)).catch((error) => setNotice(error.message)),
-    onDeleteService: (service) => withAdminPassword(() => deleteService(service)).catch((error) => setNotice(error.message)),
-    onMoveProject: (project, direction) => withAdminPassword(() => moveProject(project, direction)).catch((error) => setNotice(error.message)),
-    onDeleteProject: (project) => withAdminPassword(() => deleteProject(project)).catch((error) => setNotice(error.message)),
+    onUploadHeadshot: (file) => withAdminSession(() => uploadHeadshot(file)).catch((error) => setNotice(error.message)),
+    onUploadIntroVideo: (file) => withAdminSession(() => uploadIntroVideo(file)).catch((error) => setNotice(error.message)),
+    onUploadPdf: (project, file) => withAdminSession(() => uploadProjectAsset(project, file, "pdfFileId")).catch((error) => setNotice(error.message)),
+    onUploadThumbnail: (project, file) => withAdminSession(() => uploadProjectAsset(project, file, "thumbnailFileId")).catch((error) => setNotice(error.message)),
+    onToggleProject: (project) => withAdminSession(() => toggleProject(project)).catch((error) => setNotice(error.message)),
+    onMoveService: (service, direction) => withAdminSession(() => moveService(service, direction)).catch((error) => setNotice(error.message)),
+    onDeleteService: (service) => withAdminSession(() => deleteService(service)).catch((error) => setNotice(error.message)),
+    onMoveProject: (project, direction) => withAdminSession(() => moveProject(project, direction)).catch((error) => setNotice(error.message)),
+    onDeleteProject: (project) => withAdminSession(() => deleteProject(project)).catch((error) => setNotice(error.message)),
     onEditTestimonial: (testimonial, field) => openTestimonialEditor(testimonial, field),
     onAddTestimonial: () => openTestimonialEditor({}, null),
-    onToggleTestimonial: (testimonial) => withAdminPassword(() => toggleTestimonial(testimonial)).catch((error) => setNotice(error.message)),
-    onDeleteTestimonial: (testimonial) => withAdminPassword(() => deleteTestimonial(testimonial)).catch((error) => setNotice(error.message))
+    onToggleTestimonial: (testimonial) => withAdminSession(() => toggleTestimonial(testimonial)).catch((error) => setNotice(error.message)),
+    onDeleteTestimonial: (testimonial) => withAdminSession(() => deleteTestimonial(testimonial)).catch((error) => setNotice(error.message))
   };
 
   return (
@@ -1516,10 +1462,9 @@ export default function App() {
         setLoginOpen(false);
         if (location.pathname === "/admin") navigate("/");
       }} />}
-      {passwordDialogOpen && <PasswordDialog onSubmit={resolvePasswordPrompt} onClose={() => resolvePasswordPrompt(null)} />}
       {dialog?.type === "edit" && <EditDialog config={dialog} onClose={() => setDialog(null)} />}
-      {dialog?.type === "new-project" && <NewProjectDialog onSave={(project) => withAdminPassword(() => createProject(project))} onClose={() => setDialog(null)} />}
-      {dialog?.type === "new-service" && <NewServiceDialog onSave={(service) => withAdminPassword(() => createService(service))} onClose={() => setDialog(null)} />}
+      {dialog?.type === "new-project" && <NewProjectDialog onSave={(project) => withAdminSession(() => createProject(project))} onClose={() => setDialog(null)} />}
+      {dialog?.type === "new-service" && <NewServiceDialog onSave={(service) => withAdminSession(() => createService(service))} onClose={() => setDialog(null)} />}
       {notice && <div className="editor-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
     </>
   );

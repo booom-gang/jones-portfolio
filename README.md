@@ -21,7 +21,7 @@ MongoDB stores site content and file metadata. The private R2 bucket stores PDFs
 
 1. Install Node.js 22.
 2. Create a MongoDB Atlas cluster and database user. If you want to run the app locally, allow your development network's public IP under **Network Access**. Use a unique database password and URL-encode special characters in the connection string.
-3. Keep `backend/.env` local and untracked. Copy the required settings from `.env.example`: `MONGODB_URI`, `ADMIN_EMAIL`, an `ADMIN_PASSWORD` of at least 12 characters, and the four R2 settings. Admin changes require the password on each save and do not create a browser session. For R2, create a private bucket and a bucket-scoped key with object read, write, and delete permissions. Apply `r2-cors.json` to the bucket for direct video uploads.
+3. Keep `backend/.env` local and untracked. Copy the required settings from `.env.example`: `MONGODB_URI`, `ADMIN_EMAIL`, an `ADMIN_PASSWORD` of at least 12 characters, and the four R2 settings. Enter the admin password once after opening `/admin`; it stays in page memory until sign-out or refresh and is sent automatically with protected requests. For R2, create a private bucket and a bucket-scoped key with object read, write, and delete permissions. Apply `r2-cors.json` to the bucket for direct video uploads.
 4. From the project root, run:
 
    ```powershell
@@ -38,7 +38,7 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 1. Create a Render Blueprint from the repository root. `render.yaml` configures one Node web service.
 2. Set `MONGODB_URI`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the Render service's Environment settings. Keep secrets out of Git and rotate any credentials previously shared in chat.
 3. Render runs `npm ci && npm run build` and `npm start`. No persistent Render disk or API CORS configuration is needed. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads, replacing the placeholder with your Render origin.
-4. Open `/admin` on the deployed site and enter the admin password. The owner must enter it again for each save or upload. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
+4. Open `/admin` on the deployed site and enter the admin password once. It remains available for edits and uploads until sign-out or page refresh. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
 5. Atlas must allow connections from your Render service's outbound IP ranges. Local development also requires your local public IP. Avoid `0.0.0.0/0` where possible.
 
 Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes.
