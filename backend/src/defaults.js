@@ -36,8 +36,9 @@ export const defaultSettings = {
   ],
   ndaText: "I am happy to sign your NDA or the confidentiality agreement we agree together.",
   tools: [
-    "Google Workspace", "Microsoft 365", "Slack", "Zoom", "Calendly",
-    "Notion", "Asana", "Trello", "Canva", "Loom"
+    "Google Workspace", "Microsoft Excel", "Microsoft Word", "Microsoft PowerPoint",
+    "Microsoft Outlook", "Slack", "Zoom", "Calendly", "Notion", "Asana", "Trello",
+    "Canva", "Loom"
   ],
   offer: {
     title: "Two-week paid starter trial",

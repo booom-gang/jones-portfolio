@@ -1,6 +1,77 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { requireSameOrigin } from "../src/middleware.js";
+import { createAdminPasswordGuard, requireSameOrigin } from "../src/middleware.js";
+
+test("admin password guard requires the password for each protected request", async () => {
+  const statuses = [];
+  let attachedAdmin;
+  const req = {
+    get: (name) => name === "x-admin-password" ? "correct horse battery staple" : undefined
+  };
+  const res = {
+    status(code) {
+      statuses.push(code);
+      return this;
+    },
+    json() {
+      return this;
+    }
+  };
+  let nextCalled = false;
+  const guard = createAdminPasswordGuard(async (password) => ({
+    ok: password === "correct horse battery staple",
+    locked: false,
+    admin: { _id: "admin-id", email: "owner@example.com" }
+  }));
+  await guard(req, res, () => {
+    nextCalled = true;
+    attachedAdmin = req.admin;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.deepEqual(attachedAdmin, { sub: "admin-id", email: "owner@example.com" });
+  assert.deepEqual(statuses, []);
+});
+
+test("admin password guard rejects missing and invalid passwords", async () => {
+  for (const password of [undefined, "wrong"]) {
+    let responseStatus;
+    let nextCalled = false;
+    const req = { get: (name) => name === "x-admin-password" ? password : undefined };
+    const res = {
+      status(code) {
+        responseStatus = code;
+        return this;
+      },
+      json() {
+        return this;
+      }
+    };
+    const guard = createAdminPasswordGuard(async () => ({ ok: false, locked: false }));
+    await guard(req, res, () => { nextCalled = true; });
+    assert.equal(responseStatus, 401);
+    assert.equal(nextCalled, false);
+  }
+});
+
+test("admin password guard preserves the password lockout response", async () => {
+  let responseStatus;
+  const guard = createAdminPasswordGuard(async () => ({ ok: false, locked: true }));
+  await guard(
+    { get: () => "locked-password" },
+    {
+      status(code) {
+        responseStatus = code;
+        return this;
+      },
+      json() {
+        return this;
+      }
+    },
+    () => assert.fail("A locked password must not authorize the request.")
+  );
+  assert.equal(responseStatus, 423);
+});
 
 test("same-origin middleware accepts configured frontend origins and rejects unknown origins", () => {
   const previousOrigins = process.env.FRONTEND_ORIGINS;

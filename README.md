@@ -21,7 +21,7 @@ MongoDB stores site content and file metadata. The private R2 bucket stores PDFs
 
 1. Install Node.js 22.
 2. Create a MongoDB Atlas cluster and database user. If you want to run the app locally, allow your development network's public IP under **Network Access**. Use a unique database password and URL-encode special characters in the connection string.
-3. Keep `backend/.env` local and untracked. Copy the required settings from `.env.example`: `MONGODB_URI`, a random `JWT_SECRET` of at least 32 characters, `ADMIN_EMAIL`, an `ADMIN_PASSWORD` of at least 12 characters, and the four R2 settings. For R2, create a private bucket and a bucket-scoped key with object read, write, and delete permissions. Apply `r2-cors.json` to the bucket for direct video uploads.
+3. Keep `backend/.env` local and untracked. Copy the required settings from `.env.example`: `MONGODB_URI`, `ADMIN_EMAIL`, an `ADMIN_PASSWORD` of at least 12 characters, and the four R2 settings. Admin changes require the password on each save and do not create a browser session. For R2, create a private bucket and a bucket-scoped key with object read, write, and delete permissions. Apply `r2-cors.json` to the bucket for direct video uploads.
 4. From the project root, run:
 
    ```powershell
@@ -36,9 +36,9 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 ## Render deployment
 
 1. Create a Render Blueprint from the repository root. `render.yaml` configures one Node web service.
-2. Set `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the Render service's Environment settings. Keep secrets out of Git and rotate any credentials previously shared in chat.
+2. Set `MONGODB_URI`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the Render service's Environment settings. Keep secrets out of Git and rotate any credentials previously shared in chat.
 3. Render runs `npm ci && npm run build` and `npm start`. No persistent Render disk or API CORS configuration is needed. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads, replacing the placeholder with your Render origin.
-4. Open the deployed site and click **Admin** at the bottom of the page. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
+4. Open `/admin` on the deployed site and enter the admin password. The owner must enter it again for each save or upload. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
 5. Atlas must allow connections from your Render service's outbound IP ranges. Local development also requires your local public IP. Avoid `0.0.0.0/0` where possible.
 
 Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes.
@@ -51,8 +51,8 @@ Set `FRONTEND_ORIGINS` on Render to the exact public Vercel origin, for example 
 
 ## Visual editing
 
-- Click **Admin** at the bottom of the page and enter the admin password. Your public site stays visible; edit hints remain visible on editable content while editing. The navigation highlights the section currently in view.
-- Click text to open a focused editor. The saved change appears on the page immediately. **Done editing** hides the hints; **Sign out** ends the admin session.
+- Open `/admin` (or click **Admin** at the bottom of the public site) and enter the admin password. The admin page shows the live site for in-place editing; no browser session or cookie is used. Each save, upload, reorder, or delete asks for the password again. The navigation highlights the section currently in view.
+- Click text to open a focused editor, then confirm with the admin password to save. **Done editing** hides the hints; **Sign out** leaves admin mode on this page.
 - Click the headshot area to upload a JPG, PNG, or WebP profile image up to 25 MB. Use **Upload/Replace intro video** below the player to upload MP4, WebM, or MOV up to 250 MB, or use **Edit video link instead** for a YouTube, Vimeo, or Loom URL.
 - Click any service title or outcome to edit it. Use the card controls to reorder or delete services, or **Add a service** to add another.
 - Click project text to edit it. Use **Add a project** for a new card. Upload the project PDF (up to 10 MB) and thumbnail (JPG, PNG, or WebP up to 25 MB) using the card's media controls. Projects stay hidden until both files are uploaded and you choose **Publish project**. Use the card controls to reorder, unpublish, or delete projects.

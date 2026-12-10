@@ -4,13 +4,14 @@ import { body } from "express-validator";
 import mongoose from "mongoose";
 import multer from "multer";
 import { Admin, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
-import { authCookieName, createAdminToken, validateAdminLogin } from "../auth.js";
+import { validateAdminLogin } from "../auth.js";
 import { requireAdmin, requireSameOrigin } from "../middleware.js";
 import {
   cleanupPendingFiles,
   confirmPresignedVideoUpload,
   createPresignedVideoUpload,
   deleteFileIfUnreferenced,
+  getFileObject,
   getR2StorageUsage,
   markFilesAttached,
   releaseFileReservations,
@@ -29,6 +30,8 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: maxUploadBytes, files: 1 }
 });
+
+router.use(requireSameOrigin);
 
 function assertBody(isValid, message) {
   if (!isValid) throw new HttpError(400, message);
@@ -102,36 +105,11 @@ router.post(
           : "Password is incorrect."
       });
     }
-    const secure = process.env.NODE_ENV === "production";
-    res.cookie(authCookieName, createAdminToken(result.admin), {
-      httpOnly: true,
-      secure,
-      sameSite: "strict",
-      maxAge: 8 * 60 * 60 * 1000,
-      path: "/"
-    });
     return res.json({ admin: { email: result.admin.email } });
   }
 );
 
 router.use(requireAdmin);
-router.use(requireSameOrigin);
-
-router.post("/logout", (_req, res) => {
-  res.clearCookie(authCookieName, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/"
-  });
-  return res.json({ message: "You have been signed out." });
-});
-
-router.get("/me", async (req, res) => {
-  const admin = await Admin.findById(req.admin.sub).select("email").lean();
-  if (!admin) return res.status(401).json({ error: "Admin account was not found." });
-  return res.json({ admin });
-});
 
 router.get("/settings", async (_req, res) => {
   const settings = await Settings.findOne({ key: "main" }).lean();
@@ -380,6 +358,49 @@ router.delete("/files/:id", async (req, res) => {
   return res.json({ message: "Unused file deleted.", bytesFreed: deletion.bytes });
 });
 
+router.get("/files/:id/content", async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "File not found." });
+  const file = await StoredFile.findById(req.params.id).lean();
+  if (!file?.uploadComplete) return res.status(404).json({ error: "File not found." });
+
+  const mimeType = file.metadata?.mimeType;
+  if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+    return res.status(415).json({ error: "This file type cannot be previewed." });
+  }
+  const thumbnailVariant = req.query.variant === "thumbnail";
+  if (thumbnailVariant && file.metadata.kind !== "image") {
+    return res.status(404).json({ error: "File not found." });
+  }
+  const useGeneratedThumbnail = thumbnailVariant && Boolean(file.thumbnailKey);
+  const objectKey = useGeneratedThumbnail ? file.thumbnailKey : file.key;
+  const contentType = useGeneratedThumbnail ? "image/webp" : mimeType;
+  const expectedLength = useGeneratedThumbnail ? file.thumbnailLength : file.length;
+  let object;
+  try {
+    object = await getFileObject(objectKey, req.get("range"));
+  } catch (error) {
+    if (error?.name === "InvalidRange" || error?.Code === "InvalidRange") {
+      res.set({ "Accept-Ranges": "bytes", "Content-Range": `bytes */${expectedLength}` });
+      return res.status(416).end();
+    }
+    return next(error);
+  }
+
+  res.set({
+    "Content-Type": contentType,
+    "Content-Length": String(object.ContentLength ?? expectedLength),
+    "Content-Disposition": "inline",
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
+    "Accept-Ranges": object.AcceptRanges || "bytes"
+  });
+  if (object.ContentRange) res.set("Content-Range", object.ContentRange);
+  res.status(object.$metadata?.httpStatusCode === 206 ? 206 : 200);
+  object.Body.on("error", next);
+  return object.Body.pipe(res);
+});
+
 router.get("/testimonials", async (_req, res) => {
   const testimonials = await Testimonial.find().sort({ createdAt: -1 }).lean();
   return res.json({ testimonials });
@@ -447,12 +468,6 @@ router.put("/password", async (req, res) => {
   }
   admin.passwordHash = await bcrypt.hash(newPassword, 12);
   await admin.save();
-  res.clearCookie(authCookieName, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/"
-  });
   return res.json({ message: "Password updated. Sign in again with the new password." });
 });
 

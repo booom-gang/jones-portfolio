@@ -1,9 +1,6 @@
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
 import { Admin } from "./models.js";
 
-export const authCookieName = "portfolio_admin";
-const tokenLifetimeSeconds = 8 * 60 * 60;
 let dummyPasswordHash;
 
 export async function ensureInitialAdmin() {
@@ -56,14 +53,4 @@ export async function validateAdminLogin(password) {
   admin.lastLoginAt = new Date();
   await admin.save();
   return { ok: true, admin };
-}
-
-export function createAdminToken(admin) {
-  return jwt.sign({ sub: admin.id, email: admin.email }, process.env.JWT_SECRET, {
-    expiresIn: tokenLifetimeSeconds
-  });
-}
-
-export function verifyAdminToken(token) {
-  return jwt.verify(token, process.env.JWT_SECRET);
 }

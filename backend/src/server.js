@@ -2,7 +2,6 @@ import "dotenv/config";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import cookieParser from "cookie-parser";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
@@ -34,13 +33,10 @@ const r2ConnectOrigin = (() => {
 })();
 
 function assertEnvironment() {
-  const required = ["MONGODB_URI", "JWT_SECRET", "ADMIN_EMAIL", "ADMIN_PASSWORD"];
+  const required = ["MONGODB_URI", "ADMIN_EMAIL", "ADMIN_PASSWORD"];
   const missing = required.filter((key) => !process.env[key]);
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(", ")}.`);
-  }
-  if (process.env.JWT_SECRET.length < 32) {
-    throw new Error("JWT_SECRET must be at least 32 characters.");
   }
   assertStorageEnvironment();
 }
@@ -72,7 +68,6 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false
 }));
 app.use(express.json({ limit: "256kb" }));
-app.use(cookieParser());
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 app.use("/api", rateLimit({

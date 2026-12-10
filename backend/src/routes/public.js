@@ -2,23 +2,11 @@ import { Router } from "express";
 import { body } from "express-validator";
 import nodemailer from "nodemailer";
 import mongoose from "mongoose";
-import { Admin, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
-import { authCookieName, verifyAdminToken } from "../auth.js";
+import { Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
 import { getFileObject } from "../storage.js";
 import { sendValidationErrors } from "../validation.js";
 
 const router = Router();
-
-async function isAuthenticatedAdmin(req) {
-  const token = req.cookies?.[authCookieName];
-  if (!token) return false;
-  try {
-    const decoded = verifyAdminToken(token);
-    return Boolean(await Admin.exists({ _id: decoded.sub }));
-  } catch {
-    return false;
-  }
-}
 
 router.get("/content", async (_req, res) => {
   const [settings, services, projects, testimonials] = await Promise.all([
@@ -48,15 +36,14 @@ router.get("/files/:id", async (req, res, next) => {
     return res.status(404).json({ error: "File not found." });
   }
   const id = new mongoose.Types.ObjectId(req.params.id);
-  const isAdmin = await isAuthenticatedAdmin(req);
   const projectFilter = { $or: [{ pdfFileId: id }, { thumbnailFileId: id }] };
-  if (!isAdmin) projectFilter.visible = true;
+  projectFilter.visible = true;
   const [project, settings, file] = await Promise.all([
     Project.findOne(projectFilter).lean(),
     Settings.findOne({ $or: [{ headshotFileId: id }, { videoFileId: id }] }).lean(),
     StoredFile.findById(id).lean()
   ]);
-  if (!file || (!project && !settings && !isAdmin) || !file.uploadComplete || (!isAdmin && file.status !== "attached")) {
+  if (!file || (!project && !settings) || !file.uploadComplete || file.status !== "attached") {
     return res.status(404).json({ error: "File not found." });
   }
 

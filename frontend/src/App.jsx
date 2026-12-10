@@ -1,19 +1,79 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { siCalendly, siGoogle, siWhatsapp } from "simple-icons";
 import { apiRequest, fetchPublicContent, jsonOptions, readCachedContent, writeCachedContent } from "./api.js";
 
 const iconPaths = {
   mail: "M3 6h18v12H3z M3 7l9 7 9-7",
+  phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7a2 2 0 0 1 1.73 2.03z",
   calendar: "M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4",
   plane: "M2 13l20-9-5 16-4-6-6-1z",
   notes: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4",
   search: "M10 4a6 6 0 100 12 6 6 0 000-12z M15 15l5 5",
   folder: "M3 6h6l2 2h10v11H3z"
 };
-const navigationItems = [["Services", "#services"], ["Projects", "#projects"], ["How I work", "#how"], ["Trial", "#offer"], ["About", "#about"]];
+const toolBrandIcons = new Map([
+  ["microsoft", "/tool-icons/microsoft.svg"],
+  ["microsoft excel", "/tool-icons/microsoft-excel.svg"],
+  ["excel", "/tool-icons/microsoft-excel.svg"],
+  ["microsoft word", "/tool-icons/microsoft-word.svg"],
+  ["word", "/tool-icons/microsoft-word.svg"],
+  ["microsoft powerpoint", "/tool-icons/microsoft-powerpoint.svg"],
+  ["powerpoint", "/tool-icons/microsoft-powerpoint.svg"],
+  ["microsoft outlook", "/tool-icons/microsoft-outlook.svg"],
+  ["outlook", "/tool-icons/microsoft-outlook.svg"],
+  ["google workspace", siGoogle],
+  ["google calendar", "/tool-icons/google-calendar.svg"],
+  ["calendar", "/tool-icons/google-calendar.svg"],
+  ["google drive", "/tool-icons/google-drive.svg"],
+  ["drive", "/tool-icons/google-drive.svg"],
+  ["gmail", "/tool-icons/gmail.svg"],
+  ["notion", "/tool-icons/notion.svg"],
+  ["trello", "/tool-icons/trello.svg"],
+  ["slack", "/tool-icons/slack.svg"],
+  ["zoom", "/tool-icons/zoom.svg"],
+  ["canva", "/tool-icons/canva.ico"],
+  ["asana", "/tool-icons/asana.svg"],
+  ["chatgpt", "/tool-icons/openai.svg"],
+  ["openai", "/tool-icons/openai.svg"],
+  ["calendly", siCalendly],
+  ["loom", "/tool-icons/loom.svg"],
+  ["whatsapp", siWhatsapp]
+]);
+const microsoftAppTools = ["Microsoft Excel", "Microsoft Word", "Microsoft PowerPoint", "Microsoft Outlook"];
+const navigationItems = [["Introduction", "#top"], ["About me", "#about"], ["Key skills", "#skills"], ["Services I offer", "#services"], ["Sample projects", "#projects"], ["Tools I use", "#tools"]];
+
+function getDisplayedTools(tools) {
+  const expandedTools = (tools || []).flatMap((tool) => {
+    const name = tool.trim().toLowerCase();
+    return name === "microsoft 365" || name === "office 365" ? microsoftAppTools : [tool];
+  });
+  const seen = new Set();
+  return expandedTools.filter((tool) => {
+    const name = tool.trim().toLowerCase();
+    if (!name || seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
 
 function Icon({ name }) {
   return <svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={iconPaths[name] || iconPaths.folder} /></svg>;
+}
+
+function ToolIcon({ name }) {
+  const icon = toolBrandIcons.get(name.trim().toLowerCase());
+  if (typeof icon === "string") {
+    return <img className="tool-brand-icon" src={icon} alt="" aria-hidden="true" loading="lazy" />;
+  }
+  return icon
+    ? <svg className="tool-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill={`#${icon.hex}`} d={icon.path} /></svg>
+    : <svg className="tool-brand-icon tool-fallback-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+      <rect x="3" y="3" width="8" height="8" rx="1.5" />
+      <rect x="13" y="3" width="8" height="8" rx="1.5" />
+      <rect x="3" y="13" width="8" height="8" rx="1.5" />
+      <rect x="13" y="13" width="8" height="8" rx="1.5" />
+    </svg>;
 }
 
 function EditableText({ enabled, label, onEdit, children, as: Element = "span" }) {
@@ -69,6 +129,40 @@ function LoginDialog({ onLogin, onClose }) {
         {error && <p className="admin-error" role="alert">{error}</p>}
         <div className="editor-actions">
           <button className="button" type="submit" disabled={busy}>{busy ? "Checking…" : "Continue"}</button>
+          <button className="text-button" type="button" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function PasswordDialog({ onSubmit, onClose }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await onSubmit(password);
+    } finally {
+      setBusy(false);
+      setPassword("");
+    }
+  }
+
+  return (
+    <div className="editor-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <form className="editor-dialog" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="admin-confirm-title">
+        <p className="eyebrow">Confirm this change</p>
+        <h2 id="admin-confirm-title">Enter admin password</h2>
+        <label className="editor-field">
+          Admin password
+          <input autoFocus type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+        </label>
+        <p className="form-note">Your password is used only while this change is processed and is not saved in this browser.</p>
+        <div className="editor-actions">
+          <button className="button" type="submit" disabled={busy}>{busy ? "Verifying…" : "Confirm and continue"}</button>
           <button className="text-button" type="button" onClick={onClose}>Cancel</button>
         </div>
       </form>
@@ -256,10 +350,75 @@ function ScrollToHash() {
   return null;
 }
 
+function useScrollReveal() {
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return undefined;
+    const root = document.documentElement;
+    const observed = new WeakSet();
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add("is-revealed");
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -24px 0px" });
+    const observeTree = (node) => {
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const targets = [];
+      if (node.matches("[data-reveal]")) targets.push(node);
+      targets.push(...node.querySelectorAll("[data-reveal]"));
+      targets.forEach((target) => {
+        if (observed.has(target)) return;
+        observed.add(target);
+        observer.observe(target);
+      });
+    };
+    const mutations = new MutationObserver((records) => {
+      records.forEach((record) => record.addedNodes.forEach(observeTree));
+    });
+
+    root.classList.add("scroll-reveal-ready");
+    observeTree(document.body);
+    mutations.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      mutations.disconnect();
+      observer.disconnect();
+      root.classList.remove("scroll-reveal-ready");
+      document.querySelectorAll("[data-reveal].is-revealed").forEach((target) => target.classList.remove("is-revealed"));
+    };
+  }, []);
+}
+
 function SiteHeader({ name, editing, onEditName }) {
   const location = useLocation();
   const onHome = location.pathname === "/";
   const [activeHash, setActiveHash] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const headerRef = useRef(null);
+  const mobileMenuButtonRef = useRef(null);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!headerRef.current?.contains(event.target)) setMobileMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      setMobileMenuOpen(false);
+      mobileMenuButtonRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!onHome) {
@@ -295,17 +454,29 @@ function SiteHeader({ name, editing, onEditName }) {
   }, [onHome]);
 
   return (
-    <header className="site-header">
+    <header className="site-header" ref={headerRef}>
       <div className="header-inner">
         <Link className="wordmark" to="/" aria-label={`${name}, home`}>
           <EditableText enabled={editing} label="site name" onEdit={onEditName}>{name}</EditableText>
         </Link>
-        <nav className="main-nav" aria-label="Main navigation">
+        <button
+          className="mobile-nav-toggle"
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="site-navigation"
+          aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
+          onClick={() => setMobileMenuOpen((open) => !open)}
+          ref={mobileMenuButtonRef}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h18M3 12h18M3 18h18" />
+          </svg>
+        </button>
+        <nav id="site-navigation" className={`main-nav${mobileMenuOpen ? " is-open" : ""}`} aria-label="Main navigation">
           {navigationItems.map(([label, hash]) => onHome
-            ? <a className={activeHash === hash ? "active" : undefined} aria-current={activeHash === hash ? "location" : undefined} href={hash} key={hash}>{label}</a>
-            : <Link to={`/${hash}`} key={hash}>{label}</Link>)}
-          <Link className={activeHash === "#contact" ? "nav-contact active" : "nav-contact"} aria-current={activeHash === "#contact" ? "location" : undefined} to="/#contact">Contact</Link>
-          <Link className={location.pathname === "/projects" ? "nav-projects active" : "nav-projects"} aria-current={location.pathname === "/projects" ? "page" : undefined} to="/projects">All projects</Link>
+            ? <a className={activeHash === hash ? "active" : undefined} aria-current={activeHash === hash ? "location" : undefined} href={hash} key={hash} onClick={() => setMobileMenuOpen(false)}>{label}</a>
+            : <Link to={`/${hash}`} key={hash} onClick={() => setMobileMenuOpen(false)}>{label}</Link>)}
+          <Link className={activeHash === "#contact" ? "nav-contact active" : "nav-contact"} aria-current={activeHash === "#contact" ? "location" : undefined} to="/#contact" onClick={() => setMobileMenuOpen(false)}>Contact</Link>
         </nav>
       </div>
     </header>
@@ -321,6 +492,7 @@ function ContentState({ loading, error, retry, hasData }) {
       <main className="content-state error-state" role="alert">
         <h1>We could not load the portfolio</h1>
         <p>{error}</p>
+        {import.meta.env.DEV && <p className="form-note">Run <code>npm run dev</code> from the project root to start the API and frontend together. On a phone, use this computer&apos;s LAN IP and keep both devices on the same Wi-Fi.</p>}
         <button className="button" type="button" onClick={retry}>Try again</button>
       </main>
     );
@@ -394,7 +566,7 @@ function ProjectCard({
     ? `${project.pageCount} ${project.pageCount === 1 ? "page" : "pages"} · ${(project.fileSize / (1024 * 1024)).toFixed(2)} MB`
     : "";
   return (
-    <article className={`project-card${compact ? " project-card-compact" : ""}${editing ? " project-card-editing" : ""}`}>
+    <article className={`project-card${compact ? " project-card-compact" : ""}${editing ? " project-card-editing" : ""}`} data-reveal>
       <div className="project-image">
         {project.thumbnailUrl
           ? <img src={project.thumbnailUrl} alt={`${project.title} first-page preview`} loading="lazy" />
@@ -441,7 +613,7 @@ function Services({ services, editing, onEditService, onAddService, onMoveServic
     <>
       <div className="service-grid">
         {services.map((service) => (
-          <article className="service-item" key={service._id || service.title}>
+          <article className="service-item" key={service._id || service.title} data-reveal>
             <Icon name={service.icon} />
             <h3><EditableText enabled={editing} label="service title" onEdit={() => onEditService(service, "title")}>{service.title}</EditableText></h3>
             <p><EditableText enabled={editing} label="service outcome" onEdit={() => onEditService(service, "outcome")}>{service.outcome}</EditableText></p>
@@ -462,6 +634,12 @@ function hasContactValue(value) {
   return typeof value === "string" && value.trim().length > 0 && !value.startsWith("[");
 }
 
+function emailHref(value) {
+  if (!hasContactValue(value)) return "";
+  const email = value.trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? `mailto:${email}` : "";
+}
+
 function phoneHref(value) {
   if (!hasContactValue(value)) return "";
   const digits = value.replace(/\D/g, "");
@@ -477,16 +655,21 @@ function whatsappHref(value) {
   return digits.length >= 7 && digits.length <= 15 ? `https://wa.me/${digits}` : "";
 }
 
-function ContactOption({ title, value, href, emptyLabel, editing, onEdit, actionLabel }) {
+function ContactOption({ title, value, href, emptyLabel, editing, onEdit, actionLabel, icon }) {
   return (
-    <article className="contact-option">
+    <article className="contact-option" data-reveal>
+      <span className="contact-option-icon" aria-hidden="true">{icon}</span>
       <h3>{title}</h3>
-      <p>{editing
+      <p className="contact-option-value">{editing
         ? <EditableText enabled label={`${title} contact`} onEdit={onEdit}>{hasContactValue(value) ? value : emptyLabel}</EditableText>
         : href
           ? <a href={href}>{value}</a>
           : <span className="contact-unavailable">Contact details not set</span>}</p>
-      {href && !editing && <a className="contact-option-action" href={href}>{actionLabel}<span aria-hidden="true"> ↗</span></a>}
+      {editing
+        ? <button className="button button-outline contact-option-action" type="button" onClick={onEdit}>Edit {title}</button>
+        : href
+          ? <a className="button contact-option-action" href={href}>{actionLabel}<span aria-hidden="true"> ↗</span></a>
+          : <button className="button contact-option-action" type="button" disabled>Unavailable</button>}
     </article>
   );
 }
@@ -497,16 +680,18 @@ function HomePage({
   onEditSeo, onAddService, onAddProject, onUploadHeadshot, onUploadIntroVideo, onUploadPdf,
   onUploadThumbnail, onToggleProject, onMoveProject, onDeleteProject,
   onMoveService, onDeleteService, editorTestimonials, onEditTestimonial,
-  onAddTestimonial, onToggleTestimonial, onDeleteTestimonial
+  onAddTestimonial, onToggleTestimonial, onDeleteTestimonial, adminPage = false
 }) {
   const headshotInput = useRef(null);
   const videoInput = useRef(null);
-  const { settings, services, projects, testimonials } = content || {};
+  const { settings, services, projects } = content || {};
   usePageMetadata(settings);
   if (!content) return <ContentState loading={loading} error={error} retry={retry} hasData={false} />;
   const projectList = editing ? editorProjects : projects;
+  const displayedServices = editing ? content.editorServices || services : services;
+  const displayedTools = getDisplayedTools(settings.tools);
   const videoUrl = safeVideoEmbed(settings.videoEmbedUrl);
-  const emailTarget = hasContactValue(settings.email) ? `mailto:${settings.email}` : "";
+  const emailTarget = emailHref(settings.email);
   const mailto = emailTarget || "#contact";
   const phoneTarget = phoneHref(settings.phone);
   const callTarget = phoneTarget || "#contact";
@@ -518,10 +703,17 @@ function HomePage({
         editing={editing}
         onEditName={() => onEditSetting("name", "Name")}
       />
+      {adminPage && <section className="admin-page-heading section-wrap" aria-labelledby="admin-page-title">
+        <div>
+          <p className="eyebrow">Private editing</p>
+          <h2 id="admin-page-title">Portfolio admin</h2>
+          <p>Changes are protected by your admin password. You’ll confirm it for each save, upload, reorder, or delete.</p>
+        </div>
+        <Link className="text-link" to="/">View public site</Link>
+      </section>}
       <main>
         <section className="hero section-wrap" id="top">
           <div className="hero-copy">
-            <p className="eyebrow">Executive support, thoughtfully handled</p>
             <h1><EditableText enabled={editing} label="name" onEdit={() => onEditSetting("name", "Name")}>{settings.name}</EditableText></h1>
             <p className="hero-position"><EditableText enabled={editing} label="positioning line" onEdit={() => onEditSetting("positioning", "Positioning line", true)}>{settings.positioning}</EditableText></p>
             <div className="hero-actions">
@@ -555,7 +747,7 @@ function HomePage({
           </div>
         </section>
 
-        <section className="intro-video section-wrap" aria-labelledby="video-title">
+        <section className="intro-video section-wrap" aria-labelledby="video-title" data-reveal>
           <div className={`video-frame${editing ? " editable-media" : ""}`} onClick={editing ? () => videoInput.current?.click() : undefined}>
             <input ref={videoInput} hidden type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" onChange={(event) => {
               const file = event.target.files?.[0];
@@ -576,10 +768,28 @@ function HomePage({
           <p id="video-title" className="video-caption">Meet me in 60 seconds.</p>
         </section>
 
+        <section className="section-wrap about-section" id="about" data-reveal>
+          <div className="section-heading"><h2>About me</h2></div>
+          <p><EditableText enabled={editing} label="about me" onEdit={() => onEditSetting("about", "About me", true)}>{settings.about}</EditableText></p>
+        </section>
+
+        <section className="section-band" id="skills" data-reveal>
+          <div className="section-wrap">
+            <div className="section-heading" data-reveal><h2>Key skills</h2><p>Core capabilities across the services I offer.</p></div>
+            {displayedServices.length > 0
+              ? <ul className="skills-list">{displayedServices.map((service) => <li key={service._id || service.title}>
+                {editing
+                  ? <EditableText enabled label="key skill" onEdit={() => onEditService(service, "title")}>{service.title}</EditableText>
+                  : service.title}
+              </li>)}</ul>
+              : editing && <p className="project-empty-state">Add services to show key skills here.</p>}
+          </div>
+        </section>
+
         <section className="section-wrap" id="services">
-          <div className="section-heading"><h2>What I handle</h2><p>Practical support that keeps the details moving.</p></div>
+          <div className="section-heading" data-reveal><h2>Services I offer</h2><p>Practical support that keeps the details moving.</p></div>
           <Services
-            services={editing ? content.editorServices || services : services}
+            services={displayedServices}
             editing={editing}
             onEditService={onEditService}
             onAddService={onAddService}
@@ -591,7 +801,7 @@ function HomePage({
         <section className="project-preview section-band" id="projects">
           <div className="section-wrap">
             <div className="section-heading">
-              <h2>Sample projects</h2>
+              <h2 data-reveal>Sample projects</h2>
               <p>Every example uses made-up people and companies. These are sample projects, not client work.</p>
             </div>
             {editing && <button className="button button-outline inline-add-button" type="button" onClick={onAddProject}>Add a project</button>}
@@ -615,111 +825,50 @@ function HomePage({
           </div>
         </section>
 
-        <section className="section-wrap" id="how">
-          <div className="section-heading"><h2>How I work</h2><p>Clear expectations, careful access, and steady follow-through.</p></div>
-          <div className="work-columns">
-            <div><h3>Getting started</h3><ol className="onboarding-list">{settings.onboardingSteps.map((step, index) => <li key={`${step}-${index}`}><span className="step-number">{index + 1}</span><EditableText enabled={editing} label="onboarding steps" onEdit={() => onEditSetting("onboardingSteps", "Onboarding steps", true, "lines")}>{step}</EditableText></li>)}</ol></div>
-            <div><h3>Communication</h3><dl className="communication-list">
-              <dt>Daily check-in</dt><dd><EditableText enabled={editing} label="daily check-in" onEdit={() => onEditSetting("communication.daily", "Daily check-in", true)}>{settings.communication.daily}</EditableText></dd>
-              <dt>Weekly summary</dt><dd><EditableText enabled={editing} label="weekly summary" onEdit={() => onEditSetting("communication.weekly", "Weekly summary", true)}>{settings.communication.weekly}</EditableText></dd>
-              <dt>Response time</dt><dd><EditableText enabled={editing} label="response time" onEdit={() => onEditSetting("communication.responseTime", "Response time", true)}>{settings.communication.responseTime}</EditableText></dd>
-            </dl></div>
-            <div><h3>Confidentiality</h3><ul className="plain-list">{settings.confidentiality.map((item, index) => <li key={`${item}-${index}`}><EditableText enabled={editing} label="confidentiality practices" onEdit={() => onEditSetting("confidentiality", "Confidentiality practices", true, "lines")}>{item}</EditableText></li>)}</ul>
-              <p className="nda-note"><EditableText enabled={editing} label="NDA statement" onEdit={() => onEditSetting("ndaText", "NDA statement", true)}>{settings.ndaText}</EditableText></p>
-              <p className="template-note">This is a template for portfolio and learning use. It is not legal advice.</p></div>
-          </div>
-        </section>
-
-        <section className="tools-band">
+        <section className="tools-band" id="tools">
           <div className="section-wrap">
-            <div className="section-heading"><h2>Tools I use</h2></div>
-            <ul className="tools-list">{settings.tools.map((tool, index) => <li key={`${tool}-${index}`}><EditableText enabled={editing} label="tools list" onEdit={() => onEditSetting("tools", "Tools list", true, "lines")}>{tool}</EditableText></li>)}</ul>
+            <div className="section-heading" data-reveal><h2>Tools I use</h2></div>
+            {editing && <button className="text-button tools-edit-trigger" type="button" onClick={() => onEditSetting("tools", "Tools list", true, "lines")}>Edit tools list</button>}
+            <ul className="tools-list">{displayedTools.map((tool) => <li key={tool} title={tool} data-reveal>
+              <ToolIcon name={tool} />
+              <span className="tool-name">{tool}</span>
+            </li>)}</ul>
           </div>
-        </section>
-
-        <section className="section-wrap" id="offer">
-          <div className="offer-panel">
-            <div>
-              <p className="eyebrow">A clear first step</p>
-              <h2><EditableText enabled={editing} label="starter offer title" onEdit={() => onEditSetting("offer.title", "Starter offer title")}>{settings.offer.title}</EditableText></h2>
-              <p><EditableText enabled={editing} label="starter offer details" onEdit={() => onEditSetting("offer.text", "Starter offer details", true)}>{settings.offer.text}</EditableText></p>
-              <ul className="offer-includes">{settings.offer.includes.map((item, index) => <li key={`${item}-${index}`}><EditableText enabled={editing} label="starter offer inclusions" onEdit={() => onEditSetting("offer.includes", "Starter offer inclusions", true, "lines")}>{item}</EditableText></li>)}</ul>
-            </div>
-            <div className="offer-price">
-              <strong><EditableText enabled={editing} label="offer price" onEdit={() => onEditSetting("offer.price", "Offer price")}>{settings.offer.price}</EditableText></strong>
-              <span><EditableText enabled={editing} label="offer availability" onEdit={() => onEditSetting("offer.slots", "Offer availability", true)}>{settings.offer.slots}</EditableText></span>
-              <a className="button button-light" href={callTarget}>
-                <EditableText enabled={editing} label="phone number" onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}>Call me</EditableText>
-              </a>
-            </div>
-          </div>
-        </section>
-
-        {(testimonials.length > 0 || editing) && (
-          <section className="section-band" id="testimonials">
-            <div className="section-wrap">
-              <div className="section-heading"><h2>Kind words</h2></div>
-              {editing && <div className="testimonial-editor-note">
-                <p>Only publish genuine testimonials you have permission to share.</p>
-                <button className="button button-outline" type="button" onClick={onAddTestimonial}>Add a testimonial</button>
-              </div>}
-              <div className="testimonial-grid">{(editing ? editorTestimonials : testimonials).map((item) => <blockquote key={item._id}>
-                <p>{editing
-                  ? <EditableText enabled label="testimonial quote" onEdit={() => onEditTestimonial(item, "quote")}>“{item.quote}”</EditableText>
-                  : `“${item.quote}”`}</p>
-                <footer>{editing
-                  ? <EditableText enabled label="testimonial name" onEdit={() => onEditTestimonial(item, "name")}>{item.name}</EditableText>
-                  : item.name}<span>{editing
-                    ? <EditableText enabled label="testimonial role" onEdit={() => onEditTestimonial(item, "role")}>{item.role}</EditableText>
-                    : item.role}</span></footer>
-                {editing && <div className="testimonial-edit-actions">
-                  <button className="text-button" type="button" onClick={() => onToggleTestimonial(item)}>{item.approved ? "Hide testimonial" : "Show testimonial"}</button>
-                  <button className="text-button danger-text" type="button" onClick={() => onDeleteTestimonial(item)}>Delete</button>
-                </div>}
-              </blockquote>)}</div>
-              {editing && editorTestimonials.length === 0 && <p className="form-note">No testimonials yet. Add one only when you have a real client quote and permission to publish it.</p>}
-            </div>
-          </section>
-        )}
-
-        <section className="section-wrap about-section" id="about">
-          <div className="section-heading"><h2>About me</h2></div>
-          <p><EditableText enabled={editing} label="about me" onEdit={() => onEditSetting("about", "About me", true)}>{settings.about}</EditableText></p>
         </section>
 
         <section className="contact-band" id="contact">
           <div className="section-wrap contact-layout">
-            <div>
-              <p className="eyebrow">Start a conversation</p>
-              <h2>Let's talk</h2>
-              <p>Choose a direct link. Your device will open WhatsApp, your email app, or its calling app.</p>
-              <p className="contact-phone-direct">
-                <strong>Phone</strong>
-                {editing
-                  ? <EditableText enabled label="phone number" onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}>{hasContactValue(settings.phone) ? settings.phone : "Add phone number"}</EditableText>
-                  : phoneTarget
-                    ? <a href={phoneTarget}>{settings.phone}</a>
-                    : <span className="contact-unavailable">Phone number not set</span>}
-              </p>
-            </div>
+            <div className="contact-heading" data-reveal><h2>Get in touch</h2></div>
             <div className="contact-options">
+              <ContactOption
+                title="Phone"
+                value={settings.phone}
+                href={phoneTarget}
+                emptyLabel="Add phone number"
+                actionLabel="Call"
+                editing={editing}
+                onEdit={() => onEditSetting("phone", "Phone number", false, "tel")}
+                icon={<Icon name="phone" />}
+              />
               <ContactOption
                 title="WhatsApp"
                 value={settings.whatsapp || ""}
                 href={whatsappHref(settings.whatsapp)}
                 emptyLabel="Add WhatsApp number"
-                actionLabel="Start a chat"
+                actionLabel="Message"
                 editing={editing}
                 onEdit={() => onEditSetting("whatsapp", "WhatsApp number", false, "tel")}
+                icon={<ToolIcon name="whatsapp" />}
               />
               <ContactOption
                 title="Email"
                 value={settings.email}
                 href={emailTarget}
                 emptyLabel="Add contact email"
-                actionLabel="Send an email"
+                actionLabel="Email"
                 editing={editing}
                 onEdit={() => onEditSetting("email", "Contact email", false, "email")}
+                icon={<Icon name="mail" />}
               />
             </div>
           </div>
@@ -753,12 +902,8 @@ function ProjectsPage({
       <ContentState loading={loading} error={error} retry={retry} hasData />
       <SiteHeader name={settings.name} editing={editing} onEditName={onEditName} />
       <main className="section-wrap projects-page">
-        <Link to="/#projects" className="text-link">← Back to the portfolio</Link>
-        <div className="section-heading">
-          <p className="eyebrow">Portfolio samples</p>
-          <h1>Sample projects</h1>
-          <p>Every example uses made-up people and companies. These are fictional scenarios, not client work.</p>
-        </div>
+        <Link to="/#projects" className="text-link projects-back-link">← Back</Link>
+        <h1 className="visually-hidden">Sample projects</h1>
         {editing && <button className="button button-outline inline-add-button" type="button" onClick={onAddProject}>Add a project</button>}
         {projectList.length > 0 ? <div className="project-grid project-grid-full">
           {projectList.map((project) => <ProjectCard
@@ -785,19 +930,20 @@ function ProjectsPage({
         onLogout={onLogout}
         onEditSeo={onEditSeo}
         onEditSetting={onEditName}
+        minimal
       />
     </>
   );
 }
 
-function SiteFooter({ settings, editing, admin, onAdminClick, onToggleEdit, onLogout, onEditSeo, onEditSetting }) {
+function SiteFooter({ settings, editing, admin, onAdminClick, onToggleEdit, onLogout, onEditSeo, onEditSetting, minimal = false }) {
   const year = new Date().getFullYear();
-  const mailto = hasContactValue(settings.email) ? `mailto:${settings.email}` : "#contact";
+  const mailto = emailHref(settings.email) || "#contact";
   return (
     <footer className="site-footer">
       <div className="section-wrap footer-inner">
         <span>© {year} <EditableText enabled={editing} label="name" onEdit={() => onEditSetting("name", "Name")}>{settings.name}</EditableText></span>
-        <div><a href={mailto}>Email</a><Link to="/projects">Projects</Link><Link to="/#contact">Contact</Link></div>
+        {!minimal && <div><a href={mailto}>Email</a><Link to="/projects">Projects</Link><Link to="/#contact">Contact</Link></div>}
       </div>
       <div className="footer-admin section-wrap">
         {!admin
@@ -816,16 +962,19 @@ export default function App() {
   const publicContent = usePublicContent();
   const location = useLocation();
   const navigate = useNavigate();
+  useScrollReveal();
   const routeKey = useMemo(() => `${location.pathname}${location.hash}`, [location.pathname, location.hash]);
   const [admin, setAdmin] = useState(null);
-  const [checkingAdmin, setCheckingAdmin] = useState(true);
   const [editing, setEditing] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [editorServices, setEditorServices] = useState([]);
   const [editorProjects, setEditorProjects] = useState([]);
   const [editorTestimonials, setEditorTestimonials] = useState([]);
   const [notice, setNotice] = useState("");
+  const passwordPrompt = useRef(null);
+  const activeAdminPassword = useRef(null);
 
   function applyContent(update) {
     publicContent.setData((current) => {
@@ -836,46 +985,93 @@ export default function App() {
     });
   }
 
-  const refreshEditorContent = useCallback(async () => {
+  function requestAdminPassword() {
+    return new Promise((resolve) => {
+      passwordPrompt.current = resolve;
+      setPasswordDialogOpen(true);
+    });
+  }
+
+  function resolvePasswordPrompt(password = null) {
+    const resolve = passwordPrompt.current;
+    passwordPrompt.current = null;
+    setPasswordDialogOpen(false);
+    resolve?.(password);
+  }
+
+  async function withAdminPassword(action) {
+    const password = await requestAdminPassword();
+    if (!password) throw new Error("Admin password entry was cancelled.");
+    activeAdminPassword.current = password;
+    try {
+      return await action();
+    } finally {
+      activeAdminPassword.current = null;
+    }
+  }
+
+  async function adminRequest(url, options = {}, providedPassword = null) {
+    const password = providedPassword || activeAdminPassword.current || await requestAdminPassword();
+    if (!password) throw new Error("Admin password entry was cancelled.");
+    return apiRequest(url, {
+      ...options,
+      headers: {
+        ...options.headers,
+        "X-Admin-Password": password
+      }
+    });
+  }
+
+  async function fetchAdminFileUrl(fileId, query, password) {
+    let response;
+    try {
+      response = await fetch(`/api/admin/files/${fileId}/content${query}`, {
+        credentials: "omit",
+        headers: { "X-Admin-Password": password }
+      });
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new Error("Could not reach the portfolio server while loading a private project file.");
+      }
+      throw error;
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || "The private project file could not be loaded.");
+    }
+    return URL.createObjectURL(await response.blob());
+  }
+
+  const refreshEditorContent = useCallback(async (password) => {
     const [serviceData, projectData, testimonialData] = await Promise.all([
-      apiRequest("/api/admin/services"),
-      apiRequest("/api/admin/projects"),
-      apiRequest("/api/admin/testimonials")
+      adminRequest("/api/admin/services", {}, password),
+      adminRequest("/api/admin/projects", {}, password),
+      adminRequest("/api/admin/testimonials", {}, password)
     ]);
     setEditorServices(serviceData.services);
-    setEditorProjects(projectData.projects.map(projectWithUrls));
+    const projects = await Promise.all(projectData.projects.map(async (project) => {
+      const withUrls = projectWithUrls(project);
+      if (!project.visible) {
+        if (project.pdfFileId) withUrls.pdfUrl = await fetchAdminFileUrl(project.pdfFileId, "", password);
+        if (project.thumbnailFileId) withUrls.thumbnailUrl = await fetchAdminFileUrl(project.thumbnailFileId, "?variant=thumbnail", password);
+      }
+      return withUrls;
+    }));
+    setEditorProjects(projects);
     setEditorTestimonials(testimonialData.testimonials);
   }, []);
 
   useEffect(() => {
-    let active = true;
-    apiRequest("/api/admin/me")
-      .then(({ admin: current }) => {
-        if (!active) return;
-        setAdmin(current);
-        setEditing(true);
-      })
-      .catch((error) => {
-        if (error.status !== 401 && active) setNotice(error.message);
-      })
-      .finally(() => { if (active) setCheckingAdmin(false); });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    if (!admin) return;
-    refreshEditorContent().catch((error) => setNotice(error.message));
-  }, [admin, refreshEditorContent]);
-
-  useEffect(() => {
-    if (location.pathname === "/admin" && !checkingAdmin && !admin) setLoginOpen(true);
+    if (location.pathname === "/admin" && !admin) setLoginOpen(true);
+    if (location.pathname !== "/admin" && !admin) setLoginOpen(false);
     if (admin) setLoginOpen(false);
-  }, [admin, checkingAdmin, location.pathname]);
+  }, [admin, location.pathname]);
 
   function editSetting(path, label, multiline = false, mode = "text") {
     const currentSettings = publicContent.data?.settings;
     if (!currentSettings) return;
-    const currentValue = getPathValue(currentSettings, path);
+    const storedValue = getPathValue(currentSettings, path);
+    const currentValue = path === "tools" ? getDisplayedTools(storedValue) : storedValue;
     setDialog({
       type: "edit",
       label,
@@ -883,12 +1079,12 @@ export default function App() {
       multiline,
       typeAttribute: mode === "email" ? "email" : mode === "tel" ? "tel" : "text",
       maxLength: mode === "lines" ? 6000 : mode === "tel" ? 32 : 1500,
-      onSave: async (draft) => {
+      onSave: async (draft) => withAdminPassword(async () => {
         const value = mode === "lines"
           ? draft.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
           : draft;
         await saveSettingsPath(path, value);
-      }
+      })
     });
   }
 
@@ -903,43 +1099,42 @@ export default function App() {
         { key: "seoTitle", label: "Page title", maxLength: 200 },
         { key: "seoDescription", label: "Search description", maxLength: 320, multiline: true }
       ],
-      onSave: async (value) => {
+      onSave: async (value) => withAdminPassword(async () => {
         const next = { ...publicContent.data.settings, ...value };
-        const result = await apiRequest("/api/admin/settings", jsonOptions("PUT", next));
+        const result = await adminRequest("/api/admin/settings", jsonOptions("PUT", next));
         applyContent((current) => ({ ...current, settings: result.settings }));
         setNotice("Search preview saved.");
-      }
+      })
     });
   }
 
   async function saveSettingsPath(path, value) {
     const settings = updatePathValue(publicContent.data.settings, path, value);
-    const result = await apiRequest("/api/admin/settings", jsonOptions("PUT", settings));
+    const result = await adminRequest("/api/admin/settings", jsonOptions("PUT", settings));
     applyContent((current) => ({ ...current, settings: result.settings }));
     setNotice(`${path.split(".").pop()} saved.`);
   }
 
   async function login(password) {
     const result = await apiRequest("/api/admin/login", jsonOptions("POST", { password }));
+    await refreshEditorContent(password);
     setAdmin(result.admin);
     setEditing(true);
     setLoginOpen(false);
-    await publicContent.retry();
   }
 
   async function logout() {
-    try {
-      await apiRequest("/api/admin/logout", { method: "POST" });
-      setAdmin(null);
-      setEditing(false);
-      setEditorServices([]);
-      setEditorProjects([]);
-      setEditorTestimonials([]);
-      setNotice("");
-      if (location.pathname === "/admin") navigate("/");
-    } catch (error) {
-      setNotice(error.message);
-    }
+    editorProjects.forEach((project) => {
+      if (project.pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(project.pdfUrl);
+      if (project.thumbnailUrl?.startsWith("blob:")) URL.revokeObjectURL(project.thumbnailUrl);
+    });
+    setAdmin(null);
+    setEditing(false);
+    setEditorServices([]);
+    setEditorProjects([]);
+    setEditorTestimonials([]);
+    setNotice("");
+    if (location.pathname === "/admin") navigate("/");
   }
 
   function openServiceEditor(service, field) {
@@ -949,7 +1144,7 @@ export default function App() {
       value: service[field],
       multiline: field === "outcome",
       maxLength: field === "title" ? 120 : 300,
-      onSave: (value) => saveService(service, { [field]: value })
+      onSave: (value) => withAdminPassword(() => saveService(service, { [field]: value }))
     });
   }
 
@@ -962,8 +1157,8 @@ export default function App() {
       ...patch
     };
     const result = service._id
-      ? await apiRequest(`/api/admin/services/${service._id}`, jsonOptions("PUT", payload))
-      : await apiRequest("/api/admin/services", jsonOptions("POST", payload));
+      ? await adminRequest(`/api/admin/services/${service._id}`, jsonOptions("PUT", payload))
+      : await adminRequest("/api/admin/services", jsonOptions("POST", payload));
     const saved = result.service;
     setEditorServices((current) => service._id
       ? current.map((item) => item._id === saved._id ? saved : item)
@@ -984,7 +1179,7 @@ export default function App() {
       value: project[field],
       multiline: field !== "title",
       maxLength: field === "title" ? 160 : 300,
-      onSave: (value) => saveProject(project, { [field]: value })
+      onSave: (value) => withAdminPassword(() => saveProject(project, { [field]: value }))
     });
   }
 
@@ -1009,9 +1204,23 @@ export default function App() {
   async function saveProject(project, patch = {}) {
     const payload = projectPayload(project, patch);
     const result = project._id
-      ? await apiRequest(`/api/admin/projects/${project._id}`, jsonOptions("PUT", payload))
-      : await apiRequest("/api/admin/projects", jsonOptions("POST", payload));
+      ? await adminRequest(`/api/admin/projects/${project._id}`, jsonOptions("PUT", payload))
+      : await adminRequest("/api/admin/projects", jsonOptions("POST", payload));
     const saved = projectWithUrls(result.project);
+    if (!saved.visible) {
+      const previous = editorProjects.find((item) => item._id === saved._id) || project;
+      const password = activeAdminPassword.current;
+      saved.pdfUrl = previous.pdfUrl?.startsWith("blob:")
+        ? previous.pdfUrl
+        : saved.pdfFileId
+          ? await fetchAdminFileUrl(saved.pdfFileId, "", password)
+          : null;
+      saved.thumbnailUrl = previous.thumbnailUrl?.startsWith("blob:")
+        ? previous.thumbnailUrl
+        : saved.thumbnailFileId
+          ? await fetchAdminFileUrl(saved.thumbnailFileId, "?variant=thumbnail", password)
+          : null;
+    }
     setEditorProjects((current) => project._id
       ? current.map((item) => item._id === saved._id ? saved : item)
       : [...current, saved]);
@@ -1031,12 +1240,12 @@ export default function App() {
   async function uploadAdminFile(file) {
     const form = new FormData();
     form.append("file", file);
-    const result = await apiRequest("/api/admin/files", { method: "POST", body: form });
+    const result = await adminRequest("/api/admin/files", { method: "POST", body: form });
     return result.file;
   }
 
   async function removePendingFiles(ids) {
-    await Promise.allSettled(ids.map((id) => apiRequest(`/api/admin/files/${id}`, { method: "DELETE" })));
+    await Promise.allSettled(ids.map((id) => adminRequest(`/api/admin/files/${id}`, { method: "DELETE" })));
   }
 
   async function uploadHeadshot(file) {
@@ -1059,7 +1268,7 @@ export default function App() {
 
     let fileId;
     try {
-      const details = await apiRequest("/api/admin/videos/presign", jsonOptions("POST", {
+      const details = await adminRequest("/api/admin/videos/presign", jsonOptions("POST", {
         filename: file.name,
         mimeType,
         size: file.size
@@ -1067,10 +1276,10 @@ export default function App() {
       fileId = details.file.id;
       const response = await fetch(details.uploadUrl, { method: "PUT", headers: details.headers, body: file });
       if (!response.ok) throw new Error("The video could not be uploaded to storage.");
-      await apiRequest(`/api/admin/videos/${fileId}/confirm`, { method: "POST" });
+      await adminRequest(`/api/admin/videos/${fileId}/confirm`, { method: "POST" });
       const settings = updatePathValue(publicContent.data.settings, "videoFileId", fileId);
       const withVideo = updatePathValue(settings, "videoEmbedUrl", "");
-      const result = await apiRequest("/api/admin/settings", jsonOptions("PUT", withVideo));
+      const result = await adminRequest("/api/admin/settings", jsonOptions("PUT", withVideo));
       applyContent((current) => ({ ...current, settings: result.settings }));
       setNotice("Intro video saved.");
     } catch (error) {
@@ -1082,7 +1291,15 @@ export default function App() {
   async function uploadProjectAsset(project, file, field) {
     const uploaded = await uploadAdminFile(file);
     try {
-      await saveProject(project, { [field]: uploaded.id });
+      const saved = await saveProject(project, { [field]: uploaded.id });
+      const previewUrl = await fetchAdminFileUrl(
+        uploaded.id,
+        field === "thumbnailFileId" ? "?variant=thumbnail" : "",
+        activeAdminPassword.current
+      );
+      setEditorProjects((current) => current.map((item) => item._id === saved._id
+        ? { ...item, [field === "pdfFileId" ? "pdfUrl" : "thumbnailUrl"]: previewUrl }
+        : item));
     } catch (error) {
       await removePendingFiles([uploaded.id]);
       throw error;
@@ -1115,7 +1332,7 @@ export default function App() {
   }
 
   async function createService(service) {
-    const result = await apiRequest("/api/admin/services", jsonOptions("POST", {
+    const result = await adminRequest("/api/admin/services", jsonOptions("POST", {
       ...service,
       icon: "folder",
       order: editorServices.length
@@ -1131,7 +1348,7 @@ export default function App() {
     const to = from + direction;
     if (from < 0 || to < 0 || to >= reordered.length) return;
     [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
-    const result = await apiRequest("/api/admin/services/reorder", jsonOptions("PUT", {
+    const result = await adminRequest("/api/admin/services/reorder", jsonOptions("PUT", {
       ids: reordered.map((item) => item._id)
     }));
     setEditorServices(result.services);
@@ -1141,7 +1358,7 @@ export default function App() {
 
   async function deleteService(service) {
     if (!window.confirm(`Delete the service “${service.title}”?`)) return;
-    await apiRequest(`/api/admin/services/${service._id}`, { method: "DELETE" });
+    await adminRequest(`/api/admin/services/${service._id}`, { method: "DELETE" });
     setEditorServices((current) => current.filter((item) => item._id !== service._id));
     applyContent((current) => ({
       ...current,
@@ -1156,10 +1373,19 @@ export default function App() {
     const to = from + direction;
     if (from < 0 || to < 0 || to >= reordered.length) return;
     [reordered[from], reordered[to]] = [reordered[to], reordered[from]];
-    const result = await apiRequest("/api/admin/projects/reorder", jsonOptions("PUT", {
+    const result = await adminRequest("/api/admin/projects/reorder", jsonOptions("PUT", {
       ids: reordered.map((item) => item._id)
     }));
-    const projects = result.projects.map(projectWithUrls);
+    const projects = result.projects.map((projectItem) => {
+      const previous = editorProjects.find((item) => item._id === projectItem._id);
+      return {
+        ...projectWithUrls(projectItem),
+        pdfUrl: projectItem.visible ? `/api/files/${projectItem.pdfFileId}` : previous?.pdfUrl || null,
+        thumbnailUrl: projectItem.visible && projectItem.thumbnailFileId
+          ? `/api/files/${projectItem.thumbnailFileId}?variant=thumbnail`
+          : previous?.thumbnailUrl || null
+      };
+    });
     setEditorProjects(projects);
     applyContent((current) => ({ ...current, projects: current.projects.map((item) => {
       const updated = projects.find((projectItem) => projectItem._id === item._id);
@@ -1170,7 +1396,7 @@ export default function App() {
 
   async function deleteProject(project) {
     if (!window.confirm(`Delete the project “${project.title}” and its uploaded files?`)) return;
-    await apiRequest(`/api/admin/projects/${project._id}`, { method: "DELETE" });
+    await adminRequest(`/api/admin/projects/${project._id}`, { method: "DELETE" });
     setEditorProjects((current) => current.filter((item) => item._id !== project._id));
     applyContent((current) => ({
       ...current,
@@ -1191,7 +1417,7 @@ export default function App() {
         { key: "name", label: "Client name", maxLength: 120 },
         { key: "role", label: "Client role", maxLength: 160 }
       ],
-      onSave: (value) => saveTestimonial(testimonial, field ? { [field]: value } : value)
+      onSave: (value) => withAdminPassword(() => saveTestimonial(testimonial, field ? { [field]: value } : value))
     });
   }
 
@@ -1204,8 +1430,8 @@ export default function App() {
       ...patch
     };
     const result = testimonial._id
-      ? await apiRequest(`/api/admin/testimonials/${testimonial._id}`, jsonOptions("PUT", payload))
-      : await apiRequest("/api/admin/testimonials", jsonOptions("POST", payload));
+      ? await adminRequest(`/api/admin/testimonials/${testimonial._id}`, jsonOptions("PUT", payload))
+      : await adminRequest("/api/admin/testimonials", jsonOptions("POST", payload));
     const saved = result.testimonial;
     setEditorTestimonials((current) => testimonial._id
       ? current.map((item) => item._id === saved._id ? saved : item)
@@ -1225,7 +1451,7 @@ export default function App() {
 
   async function deleteTestimonial(testimonial) {
     if (!window.confirm(`Delete the testimonial from “${testimonial.name}”?`)) return;
-    await apiRequest(`/api/admin/testimonials/${testimonial._id}`, { method: "DELETE" });
+    await adminRequest(`/api/admin/testimonials/${testimonial._id}`, { method: "DELETE" });
     setEditorTestimonials((current) => current.filter((item) => item._id !== testimonial._id));
     applyContent((current) => ({
       ...current,
@@ -1252,7 +1478,7 @@ export default function App() {
     editing: Boolean(admin && editing),
     editorProjects,
     editorTestimonials,
-    onAdminClick: () => admin ? setEditing(true) : setLoginOpen(true),
+    onAdminClick: () => navigate("/admin"),
     onToggleEdit: () => setEditing((current) => !current),
     onLogout: logout,
     onEditName: editSetting,
@@ -1262,19 +1488,19 @@ export default function App() {
     onEditProject: openProjectEditor,
     onAddService: () => setDialog({ type: "new-service" }),
     onAddProject: () => setDialog({ type: "new-project" }),
-    onUploadHeadshot: (file) => uploadHeadshot(file).catch((error) => setNotice(error.message)),
-    onUploadIntroVideo: (file) => uploadIntroVideo(file).catch((error) => setNotice(error.message)),
-    onUploadPdf: (project, file) => uploadProjectAsset(project, file, "pdfFileId").catch((error) => setNotice(error.message)),
-    onUploadThumbnail: (project, file) => uploadProjectAsset(project, file, "thumbnailFileId").catch((error) => setNotice(error.message)),
-    onToggleProject: (project) => toggleProject(project).catch((error) => setNotice(error.message)),
-    onMoveService: (service, direction) => moveService(service, direction).catch((error) => setNotice(error.message)),
-    onDeleteService: (service) => deleteService(service).catch((error) => setNotice(error.message)),
-    onMoveProject: (project, direction) => moveProject(project, direction).catch((error) => setNotice(error.message)),
-    onDeleteProject: (project) => deleteProject(project).catch((error) => setNotice(error.message)),
+    onUploadHeadshot: (file) => withAdminPassword(() => uploadHeadshot(file)).catch((error) => setNotice(error.message)),
+    onUploadIntroVideo: (file) => withAdminPassword(() => uploadIntroVideo(file)).catch((error) => setNotice(error.message)),
+    onUploadPdf: (project, file) => withAdminPassword(() => uploadProjectAsset(project, file, "pdfFileId")).catch((error) => setNotice(error.message)),
+    onUploadThumbnail: (project, file) => withAdminPassword(() => uploadProjectAsset(project, file, "thumbnailFileId")).catch((error) => setNotice(error.message)),
+    onToggleProject: (project) => withAdminPassword(() => toggleProject(project)).catch((error) => setNotice(error.message)),
+    onMoveService: (service, direction) => withAdminPassword(() => moveService(service, direction)).catch((error) => setNotice(error.message)),
+    onDeleteService: (service) => withAdminPassword(() => deleteService(service)).catch((error) => setNotice(error.message)),
+    onMoveProject: (project, direction) => withAdminPassword(() => moveProject(project, direction)).catch((error) => setNotice(error.message)),
+    onDeleteProject: (project) => withAdminPassword(() => deleteProject(project)).catch((error) => setNotice(error.message)),
     onEditTestimonial: (testimonial, field) => openTestimonialEditor(testimonial, field),
     onAddTestimonial: () => openTestimonialEditor({}, null),
-    onToggleTestimonial: (testimonial) => toggleTestimonial(testimonial).catch((error) => setNotice(error.message)),
-    onDeleteTestimonial: (testimonial) => deleteTestimonial(testimonial).catch((error) => setNotice(error.message))
+    onToggleTestimonial: (testimonial) => withAdminPassword(() => toggleTestimonial(testimonial)).catch((error) => setNotice(error.message)),
+    onDeleteTestimonial: (testimonial) => withAdminPassword(() => deleteTestimonial(testimonial)).catch((error) => setNotice(error.message))
   };
 
   return (
@@ -1283,13 +1509,17 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage {...pageProps} />} />
         <Route path="/projects" element={<ProjectsPage {...pageProps} />} />
-        <Route path="/admin" element={<HomePage {...pageProps} />} />
+        <Route path="/admin" element={<HomePage {...pageProps} adminPage />} />
         <Route path="*" element={<HomePage {...pageProps} />} />
       </Routes>
-      {loginOpen && <LoginDialog onLogin={login} onClose={() => setLoginOpen(false)} />}
+      {loginOpen && <LoginDialog onLogin={login} onClose={() => {
+        setLoginOpen(false);
+        if (location.pathname === "/admin") navigate("/");
+      }} />}
+      {passwordDialogOpen && <PasswordDialog onSubmit={resolvePasswordPrompt} onClose={() => resolvePasswordPrompt(null)} />}
       {dialog?.type === "edit" && <EditDialog config={dialog} onClose={() => setDialog(null)} />}
-      {dialog?.type === "new-project" && <NewProjectDialog onSave={createProject} onClose={() => setDialog(null)} />}
-      {dialog?.type === "new-service" && <NewServiceDialog onSave={createService} onClose={() => setDialog(null)} />}
+      {dialog?.type === "new-project" && <NewProjectDialog onSave={(project) => withAdminPassword(() => createProject(project))} onClose={() => setDialog(null)} />}
+      {dialog?.type === "new-service" && <NewServiceDialog onSave={(service) => withAdminPassword(() => createService(service))} onClose={() => setDialog(null)} />}
       {notice && <div className="editor-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss message">×</button></div>}
     </>
   );

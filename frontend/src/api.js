@@ -25,7 +25,7 @@ export function writeCachedContent(content) {
 }
 
 export async function fetchPublicContent() {
-  const response = await fetch("/api/content", { cache: "no-store", headers: { Accept: "application/json" } });
+  const response = await fetch("/api/content", { cache: "no-store", credentials: "omit", headers: { Accept: "application/json" } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || "Portfolio content could not be loaded.");
   if (!payload.settings || !Array.isArray(payload.services) || !Array.isArray(payload.projects) || !Array.isArray(payload.testimonials)) {
@@ -36,15 +36,23 @@ export async function fetchPublicContent() {
 }
 
 export async function apiRequest(url, options = {}) {
-  const response = await fetch(url, {
-    credentials: "same-origin",
-    ...options,
-    headers: {
-      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      Accept: "application/json",
-      ...options.headers
+  let response;
+  try {
+    response = await fetch(url, {
+      credentials: "omit",
+      ...options,
+      headers: {
+        ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+        Accept: "application/json",
+        ...options.headers
+      }
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Could not reach the portfolio server. Check this device's connection and try again.");
     }
-  });
+    throw error;
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(payload.error || "The request could not be completed.");
