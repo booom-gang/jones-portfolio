@@ -36,10 +36,10 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 
 ## Render deployment
 
-1. Create a Render Blueprint from the repository root. `render.yaml` configures one Node web service.
+1. Create a Render Blueprint from the repository root. `render.yaml` configures the Node API service.
 2. Set `MONGODB_URI`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the Render service's Environment settings. Keep secrets out of Git and rotate any credentials previously shared in chat.
-3. Render runs `npm ci && npm run build` and `npm start`. The Render Blueprint sets `FRONTEND_ORIGINS` to the GitHub Pages origin. If you already have a Render service, sync the Blueprint or set that environment variable manually, then redeploy. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads; it includes the GitHub Pages origin and local development origins.
-4. Open `/admin` on the deployed site and enter the admin password once. It remains available for edits and uploads until sign-out or page refresh. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
+3. Render runs `npm ci` and `npm start`; GitHub Pages builds and serves the frontend separately. The Render Blueprint sets `FRONTEND_ORIGINS` to the GitHub Pages origin. If you already have a Render service, sync the Blueprint or set that environment variable manually, then redeploy. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads; it includes the GitHub Pages origin and local development origins.
+4. Open `/admin` on the GitHub Pages site and enter the admin password once. It remains available for edits and uploads until sign-out or page refresh. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
 5. Atlas must allow connections from your Render service's outbound IP ranges. Local development also requires your local public IP. Avoid `0.0.0.0/0` where possible.
 
 Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes.

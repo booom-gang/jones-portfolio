@@ -1,7 +1,4 @@
 import "dotenv/config";
-import fs from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
@@ -20,8 +17,6 @@ import {
   reconcileFileStatuses
 } from "./storage.js";
 
-const rootDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const builtFrontend = path.join(rootDirectory, "frontend", "dist");
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const dailyCleanupIntervalMs = 24 * 60 * 60 * 1000;
@@ -40,12 +35,6 @@ function assertEnvironment() {
     throw new Error(`Missing required environment variables: ${missing.join(", ")}.`);
   }
   assertStorageEnvironment();
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[character]);
 }
 
 app.disable("x-powered-by");
@@ -96,37 +85,6 @@ app.use("/api/admin/login", rateLimit({
 app.use("/api", publicRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api", (_req, res) => res.status(404).json({ error: "API route not found." }));
-
-app.use(express.static(builtFrontend, {
-  index: false,
-  maxAge: "1y",
-  immutable: true
-}));
-
-app.get(/.*/, async (req, res, next) => {
-  try {
-    const indexPath = path.join(builtFrontend, "index.html");
-    let html = await fs.readFile(indexPath, "utf8");
-    const settings = mongoose.connection.db
-      ? await Settings.findOne({ key: "main" }).lean()
-      : null;
-    const title = req.path === "/projects"
-      ? `${settings?.seoTitle || defaultSettings.seoTitle} | Projects`
-      : settings?.seoTitle || defaultSettings.seoTitle;
-    const description = settings?.seoDescription || defaultSettings.seoDescription;
-    const siteUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
-    html = html
-      .replaceAll("__SEO_TITLE__", escapeHtml(title))
-      .replaceAll("__SEO_DESCRIPTION__", escapeHtml(description))
-      .replaceAll("__SEO_URL__", escapeHtml(siteUrl));
-    if (req.path === "/admin") {
-      html = html.replace("</head>", '<meta name="robots" content="noindex,nofollow"></head>');
-    }
-    return res.type("html").send(html);
-  } catch (error) {
-    return next(error);
-  }
-});
 
 app.use((error, _req, res, _next) => {
   if (error?.name === "MulterError") {
