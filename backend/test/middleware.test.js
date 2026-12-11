@@ -1,6 +1,70 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAdminPasswordGuard, requireSameOrigin } from "../src/middleware.js";
+import { corsForFrontend, createAdminPasswordGuard, requireSameOrigin } from "../src/middleware.js";
+
+test("CORS allows configured frontend origins and answers preflight requests", () => {
+  const previousOrigins = process.env.FRONTEND_ORIGINS;
+  process.env.FRONTEND_ORIGINS = "https://booom-gang.github.io/, https://portfolio.example";
+
+  function check(origin, method = "GET") {
+    const headers = {};
+    let responseStatus = 200;
+    let ended = false;
+    let nextCalled = false;
+    const req = {
+      method,
+      protocol: "https",
+      get: (name) => name === "origin" ? origin : "api.example"
+    };
+    const res = {
+      vary(value) {
+        headers.Vary = value;
+        return this;
+      },
+      set(name, value) {
+        headers[name] = value;
+        return this;
+      },
+      status(code) {
+        responseStatus = code;
+        return this;
+      },
+      end() {
+        ended = true;
+      }
+    };
+
+    corsForFrontend(req, res, () => { nextCalled = true; });
+    return { headers, responseStatus, ended, nextCalled };
+  }
+
+  try {
+    assert.deepEqual(check("https://booom-gang.github.io"), {
+      headers: {
+        Vary: "Origin",
+        "Access-Control-Allow-Origin": "https://booom-gang.github.io"
+      },
+      responseStatus: 200,
+      ended: false,
+      nextCalled: true
+    });
+
+    const preflight = check("https://booom-gang.github.io", "OPTIONS");
+    assert.equal(preflight.responseStatus, 204);
+    assert.equal(preflight.ended, true);
+    assert.equal(preflight.nextCalled, false);
+    assert.equal(preflight.headers["Access-Control-Allow-Methods"], "GET, POST, PUT, DELETE, OPTIONS");
+    assert.equal(preflight.headers["Access-Control-Allow-Headers"], "Content-Type, X-Admin-Password");
+
+    const rejected = check("https://untrusted.example", "OPTIONS");
+    assert.equal(rejected.responseStatus, 403);
+    assert.equal(rejected.ended, true);
+    assert.equal(rejected.headers["Access-Control-Allow-Origin"], undefined);
+  } finally {
+    if (previousOrigins === undefined) delete process.env.FRONTEND_ORIGINS;
+    else process.env.FRONTEND_ORIGINS = previousOrigins;
+  }
+});
 
 test("admin password guard requires the password for each protected request", async () => {
   const statuses = [];

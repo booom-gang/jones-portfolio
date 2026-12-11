@@ -38,7 +38,7 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 
 1. Create a Render Blueprint from the repository root. `render.yaml` configures one Node web service.
 2. Set `MONGODB_URI`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the Render service's Environment settings. Keep secrets out of Git and rotate any credentials previously shared in chat.
-3. Render runs `npm ci && npm run build` and `npm start`. No persistent Render disk or API CORS configuration is needed. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads; it includes the GitHub Pages origin and local development origins.
+3. Render runs `npm ci && npm run build` and `npm start`. The Render Blueprint sets `FRONTEND_ORIGINS` to the GitHub Pages origin. If you already have a Render service, sync the Blueprint or set that environment variable manually, then redeploy. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads; it includes the GitHub Pages origin and local development origins.
 4. Open `/admin` on the deployed site and enter the admin password once. It remains available for edits and uploads until sign-out or page refresh. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
 5. Atlas must allow connections from your Render service's outbound IP ranges. Local development also requires your local public IP. Avoid `0.0.0.0/0` where possible.
 
@@ -59,7 +59,7 @@ git subtree push --prefix gh-pages origin gh-pages
 
 In the repository's **Settings → Pages**, choose **Deploy from a branch**, select `gh-pages` and `/(root)`. GitHub Pages serves the files at `https://booom-gang.github.io/jones-portfolio/`. Repeat the build, commit, and subtree push when publishing updates. GitHub Pages also supports publishing only the repository root or `/docs` from the default branch; the `gh-pages` branch above is what makes this generated `gh-pages/` folder usable without Actions.
 
-Set `FRONTEND_ORIGINS` on Render to `https://booom-gang.github.io` (origin only, without the repository path). Add the same origin to `r2-cors.json` and apply that configuration to the private R2 bucket for direct video uploads. GitHub Pages cannot configure custom response security headers; review this limitation if you depend on them.
+The Render Blueprint sets `FRONTEND_ORIGINS` to `https://booom-gang.github.io` (origin only, without the repository path). For an existing Render service, sync the Blueprint or set this environment variable manually and redeploy. Add the same origin to `r2-cors.json` and apply that configuration to the private R2 bucket for direct video uploads. GitHub Pages cannot configure custom response security headers; review this limitation if you depend on them.
 
 ## Visual editing
 

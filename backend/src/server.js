@@ -11,6 +11,7 @@ import publicRoutes from "./routes/public.js";
 import { ensureInitialAdmin } from "./auth.js";
 import { defaultProjects, defaultServices, defaultSettings } from "./defaults.js";
 import { HttpError } from "./errors.js";
+import { corsForFrontend } from "./middleware.js";
 import { Project, Service, Settings } from "./models.js";
 import { maxUploadBytes } from "./uploads.js";
 import {
@@ -65,8 +66,10 @@ app.use(helmet({
       styleSrc: ["'self'", "https://fonts.googleapis.com"]
     }
   },
-  crossOriginEmbedderPolicy: false
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: { policy: "cross-origin" }
 }));
+app.use(corsForFrontend);
 app.use(express.json({ limit: "256kb" }));
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));

@@ -21,12 +21,37 @@ export function createAdminPasswordGuard(validatePassword) {
 
 export const requireAdmin = createAdminPasswordGuard(validateAdminLogin);
 
-export function requireSameOrigin(req, res, next) {
-  const origin = req.get("origin");
-  const configuredOrigins = (process.env.FRONTEND_ORIGINS || "")
+function getConfiguredFrontendOrigins() {
+  return (process.env.FRONTEND_ORIGINS || "")
     .split(",")
     .map((value) => value.trim().replace(/\/$/, ""))
     .filter(Boolean);
+}
+
+export function corsForFrontend(req, res, next) {
+  const origin = req.get("origin");
+  if (!origin) return next();
+
+  const isSameOrigin = origin === `${req.protocol}://${req.get("host")}`;
+  if (!isSameOrigin && !getConfiguredFrontendOrigins().includes(origin)) {
+    if (req.method === "OPTIONS") return res.status(403).end();
+    return next();
+  }
+
+  res.vary("Origin");
+  res.set("Access-Control-Allow-Origin", origin);
+  if (req.method === "OPTIONS") {
+    res.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.set("Access-Control-Allow-Headers", "Content-Type, X-Admin-Password");
+    res.set("Access-Control-Max-Age", "600");
+    return res.status(204).end();
+  }
+  return next();
+}
+
+export function requireSameOrigin(req, res, next) {
+  const origin = req.get("origin");
+  const configuredOrigins = getConfiguredFrontendOrigins();
   if (origin && origin !== `${req.protocol}://${req.get("host")}` && !configuredOrigins.includes(origin)) {
     return res.status(403).json({ error: "This request was not accepted." });
   }
