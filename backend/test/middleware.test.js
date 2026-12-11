@@ -66,6 +66,35 @@ test("CORS allows configured frontend origins and answers preflight requests", (
   }
 });
 
+test("CORS allows the GitHub Pages origin without Render environment configuration", () => {
+  const previousOrigins = process.env.FRONTEND_ORIGINS;
+  delete process.env.FRONTEND_ORIGINS;
+  const headers = {};
+  const res = {
+    vary() { return this; },
+    set(name, value) {
+      headers[name] = value;
+      return this;
+    }
+  };
+
+  try {
+    corsForFrontend(
+      {
+        method: "GET",
+        protocol: "https",
+        get: (name) => name === "origin" ? "https://booom-gang.github.io" : "api.example"
+      },
+      res,
+      () => {}
+    );
+    assert.equal(headers["Access-Control-Allow-Origin"], "https://booom-gang.github.io");
+  } finally {
+    if (previousOrigins === undefined) delete process.env.FRONTEND_ORIGINS;
+    else process.env.FRONTEND_ORIGINS = previousOrigins;
+  }
+});
+
 test("admin password guard requires the password for each protected request", async () => {
   const statuses = [];
   let attachedAdmin;

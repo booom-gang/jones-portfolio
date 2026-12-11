@@ -22,10 +22,11 @@ export function createAdminPasswordGuard(validatePassword) {
 export const requireAdmin = createAdminPasswordGuard(validateAdminLogin);
 
 function getConfiguredFrontendOrigins() {
-  return (process.env.FRONTEND_ORIGINS || "")
+  const configuredOrigins = (process.env.FRONTEND_ORIGINS || "")
     .split(",")
     .map((value) => value.trim().replace(/\/$/, ""))
     .filter(Boolean);
+  return [...new Set(["https://booom-gang.github.io", ...configuredOrigins])];
 }
 
 export function corsForFrontend(req, res, next) {
