@@ -1,4 +1,13 @@
 const contentCacheKey = "eva-portfolio-public-content-v1";
+const apiBaseUrl = (
+  import.meta.env.VITE_API_BASE_URL
+  || (import.meta.env.DEV ? "" : "https://executive-va-portfolio.onrender.com")
+).replace(/\/+$/, "");
+
+export function apiUrl(path) {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${apiBaseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+}
 
 export function readCachedContent() {
   try {
@@ -25,7 +34,7 @@ export function writeCachedContent(content) {
 }
 
 export async function fetchPublicContent() {
-  const response = await fetch("/api/content", { cache: "no-store", credentials: "omit", headers: { Accept: "application/json" } });
+  const response = await fetch(apiUrl("/api/content"), { cache: "no-store", credentials: "omit", headers: { Accept: "application/json" } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || "Portfolio content could not be loaded.");
   if (!payload.settings || !Array.isArray(payload.services) || !Array.isArray(payload.projects) || !Array.isArray(payload.testimonials)) {
@@ -38,7 +47,7 @@ export async function fetchPublicContent() {
 export async function apiRequest(url, options = {}) {
   let response;
   try {
-    response = await fetch(url, {
+    response = await fetch(apiUrl(url), {
       credentials: "omit",
       ...options,
       headers: {

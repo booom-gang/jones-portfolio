@@ -3,8 +3,7 @@
     "AllowedOrigins": [
       "http://localhost:5173",
       "http://127.0.0.1:5173",
-      "https://YOUR-SERVICE.onrender.com",
-      "https://YOUR-PROJECT.vercel.app"
+      "https://booom-gang.github.io"
     ],
     "AllowedMethods": ["PUT"],
     "AllowedHeaders": ["Content-Type"],

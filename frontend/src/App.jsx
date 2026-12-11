@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { siCalendly, siGoogle, siWhatsapp } from "simple-icons";
-import { apiRequest, fetchPublicContent, jsonOptions, readCachedContent, writeCachedContent } from "./api.js";
+import { apiRequest, apiUrl, fetchPublicContent, jsonOptions, readCachedContent, writeCachedContent } from "./api.js";
 
+const publicAsset = (path) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
 const iconPaths = {
   mail: "M3 6h18v12H3z M3 7l9 7 9-7",
   phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7a2 2 0 0 1 1.73 2.03z",
@@ -13,31 +14,31 @@ const iconPaths = {
   folder: "M3 6h6l2 2h10v11H3z"
 };
 const toolBrandIcons = new Map([
-  ["microsoft", "/tool-icons/microsoft.svg"],
-  ["microsoft excel", "/tool-icons/microsoft-excel.svg"],
-  ["excel", "/tool-icons/microsoft-excel.svg"],
-  ["microsoft word", "/tool-icons/microsoft-word.svg"],
-  ["word", "/tool-icons/microsoft-word.svg"],
-  ["microsoft powerpoint", "/tool-icons/microsoft-powerpoint.svg"],
-  ["powerpoint", "/tool-icons/microsoft-powerpoint.svg"],
-  ["microsoft outlook", "/tool-icons/microsoft-outlook.svg"],
-  ["outlook", "/tool-icons/microsoft-outlook.svg"],
+  ["microsoft", publicAsset("tool-icons/microsoft.svg")],
+  ["microsoft excel", publicAsset("tool-icons/microsoft-excel.svg")],
+  ["excel", publicAsset("tool-icons/microsoft-excel.svg")],
+  ["microsoft word", publicAsset("tool-icons/microsoft-word.svg")],
+  ["word", publicAsset("tool-icons/microsoft-word.svg")],
+  ["microsoft powerpoint", publicAsset("tool-icons/microsoft-powerpoint.svg")],
+  ["powerpoint", publicAsset("tool-icons/microsoft-powerpoint.svg")],
+  ["microsoft outlook", publicAsset("tool-icons/microsoft-outlook.svg")],
+  ["outlook", publicAsset("tool-icons/microsoft-outlook.svg")],
   ["google workspace", siGoogle],
-  ["google calendar", "/tool-icons/google-calendar.svg"],
-  ["calendar", "/tool-icons/google-calendar.svg"],
-  ["google drive", "/tool-icons/google-drive.svg"],
-  ["drive", "/tool-icons/google-drive.svg"],
-  ["gmail", "/tool-icons/gmail.svg"],
-  ["notion", "/tool-icons/notion.svg"],
-  ["trello", "/tool-icons/trello.svg"],
-  ["slack", "/tool-icons/slack.svg"],
-  ["zoom", "/tool-icons/zoom.svg"],
-  ["canva", "/tool-icons/canva.ico"],
-  ["asana", "/tool-icons/asana.svg"],
-  ["chatgpt", "/tool-icons/openai.svg"],
-  ["openai", "/tool-icons/openai.svg"],
+  ["google calendar", publicAsset("tool-icons/google-calendar.svg")],
+  ["calendar", publicAsset("tool-icons/google-calendar.svg")],
+  ["google drive", publicAsset("tool-icons/google-drive.svg")],
+  ["drive", publicAsset("tool-icons/google-drive.svg")],
+  ["gmail", publicAsset("tool-icons/gmail.svg")],
+  ["notion", publicAsset("tool-icons/notion.svg")],
+  ["trello", publicAsset("tool-icons/trello.svg")],
+  ["slack", publicAsset("tool-icons/slack.svg")],
+  ["zoom", publicAsset("tool-icons/zoom.svg")],
+  ["canva", publicAsset("tool-icons/canva.ico")],
+  ["asana", publicAsset("tool-icons/asana.svg")],
+  ["chatgpt", publicAsset("tool-icons/openai.svg")],
+  ["openai", publicAsset("tool-icons/openai.svg")],
   ["calendly", siCalendly],
-  ["loom", "/tool-icons/loom.svg"],
+  ["loom", publicAsset("tool-icons/loom.svg")],
   ["whatsapp", siWhatsapp]
 ]);
 const microsoftAppTools = ["Microsoft Excel", "Microsoft Word", "Microsoft PowerPoint", "Microsoft Outlook"];
@@ -707,7 +708,7 @@ function HomePage({
               event.target.value = "";
             }} />
             {settings.headshotFileId
-              ? <img src={`/api/files/${settings.headshotFileId}`} alt={`${settings.name} headshot`} />
+              ? <img src={apiUrl(`/api/files/${settings.headshotFileId}`)} alt={`${settings.name} headshot`} />
               : <div className="headshot-placeholder"><span>Portrait</span><small>{editing ? "Click to add your headshot" : "Portrait"}</small></div>}
             {editing && <span className="media-edit-hint">Change headshot</span>}
           </div>
@@ -723,7 +724,7 @@ function HomePage({
             {videoUrl
               ? <iframe src={videoUrl} title="Meet me in 60 seconds" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
               : settings.videoFileId
-                ? <video controls preload="metadata" src={`/api/files/${settings.videoFileId}`} aria-label="Meet me in 60 seconds" />
+                ? <video controls preload="metadata" src={apiUrl(`/api/files/${settings.videoFileId}`)} aria-label="Meet me in 60 seconds" />
               : <div className="video-placeholder"><span className="play-mark" aria-hidden="true">▶</span><span>{editing ? "Click to add an intro video" : "Meet me in 60 seconds"}</span></div>}
             {editing && <span className="media-edit-hint">Change intro video</span>}
           </div>
@@ -969,7 +970,7 @@ export default function App() {
   async function fetchAdminFileUrl(fileId, query, password) {
     let response;
     try {
-      response = await fetch(`/api/admin/files/${fileId}/content${query}`, {
+      response = await fetch(apiUrl(`/api/admin/files/${fileId}/content${query}`), {
         credentials: "omit",
         headers: { "X-Admin-Password": password }
       });
@@ -1326,9 +1327,9 @@ export default function App() {
       const previous = editorProjects.find((item) => item._id === projectItem._id);
       return {
         ...projectWithUrls(projectItem),
-        pdfUrl: projectItem.visible ? `/api/files/${projectItem.pdfFileId}` : previous?.pdfUrl || null,
+        pdfUrl: projectItem.visible ? apiUrl(`/api/files/${projectItem.pdfFileId}`) : previous?.pdfUrl || null,
         thumbnailUrl: projectItem.visible && projectItem.thumbnailFileId
-          ? `/api/files/${projectItem.thumbnailFileId}?variant=thumbnail`
+          ? apiUrl(`/api/files/${projectItem.thumbnailFileId}?variant=thumbnail`)
           : previous?.thumbnailUrl || null
       };
     });
@@ -1491,7 +1492,7 @@ function updatePathValue(source, path, value) {
 function projectWithUrls(project) {
   return {
     ...project,
-    pdfUrl: project.pdfFileId ? `/api/files/${project.pdfFileId}` : null,
-    thumbnailUrl: project.thumbnailFileId ? `/api/files/${project.thumbnailFileId}?variant=thumbnail` : null
+    pdfUrl: project.pdfFileId ? apiUrl(`/api/files/${project.pdfFileId}`) : null,
+    thumbnailUrl: project.thumbnailFileId ? apiUrl(`/api/files/${project.thumbnailFileId}?variant=thumbnail`) : null
   };
 }

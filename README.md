@@ -1,6 +1,6 @@
 # Executive virtual assistant portfolio
 
-React, Vite, Express, MongoDB Atlas, and private Cloudflare R2 storage in one Render web service. The public portfolio is also the visual editor: click **Admin** at the bottom of the page, enter the admin password, then click visible content to edit it in place.
+React, Vite, Express, MongoDB Atlas, and private Cloudflare R2 storage. The frontend is hosted on GitHub Pages from a manually published `gh-pages` branch; the API runs on Render. The public portfolio is also the visual editor: click **Admin** at the bottom of the page, enter the admin password, then click visible content to edit it in place.
 
 ## Project layout
 
@@ -12,6 +12,7 @@ backend/
 frontend/
   src/                  Portfolio pages and visual editing mode
 render.yaml             Single Render web service
+gh-pages/               Local Vite build output for GitHub Pages
 .env.example            Local environment-variable template
 ```
 
@@ -37,17 +38,28 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 
 1. Create a Render Blueprint from the repository root. `render.yaml` configures one Node web service.
 2. Set `MONGODB_URI`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` in the Render service's Environment settings. Keep secrets out of Git and rotate any credentials previously shared in chat.
-3. Render runs `npm ci && npm run build` and `npm start`. No persistent Render disk or API CORS configuration is needed. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads, replacing the placeholder with your Render origin.
+3. Render runs `npm ci && npm run build` and `npm start`. No persistent Render disk or API CORS configuration is needed. Apply `r2-cors.json` to R2 for browser-to-bucket video uploads; it includes the GitHub Pages origin and local development origins.
 4. Open `/admin` on the deployed site and enter the admin password once. It remains available for edits and uploads until sign-out or page refresh. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
 5. Atlas must allow connections from your Render service's outbound IP ranges. Local development also requires your local public IP. Avoid `0.0.0.0/0` where possible.
 
 Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes.
 
-## Vercel frontend with Render API
+## GitHub Pages frontend with Render API
 
-The Vercel setup serves the Vite frontend and rewrites `/api/*` requests to the existing Render service. Import the `frontend` Vite application as a standalone project and set its root directory to `frontend`; this lets Vercel read `frontend/vercel.json`. Connect it to `booom-gang/jones-portfolio`, not another repository. The rewrite currently targets `https://executive-va-portfolio.onrender.com`; update `frontend/vercel.json` if the Render service URL changes.
+The frontend builds into the repository-root `gh-pages/` folder, using the project-site base path `/jones-portfolio/`. It calls the Render API directly; set `VITE_API_BASE_URL` at build time only if the API URL differs from `https://executive-va-portfolio.onrender.com`. The generated `404.html` preserves the `/admin` and `/projects` routes on GitHub Pages.
 
-Set `FRONTEND_ORIGINS` on Render to the exact public Vercel origin, for example `https://your-project.vercel.app` (no path or trailing slash). Separate additional trusted production/custom origins with commas. Do not allow arbitrary origins. Add the same exact Vercel origin to `r2-cors.json` and apply the CORS settings to the private R2 bucket so direct video uploads work. Vercel's `allowScripts` install message is a warning; look further down the deployment log for the actual build result.
+To publish without GitHub Actions, build and commit the generated site, then push that folder's contents to a `gh-pages` branch:
+
+```powershell
+npm run build
+git add gh-pages
+git commit -m "Build GitHub Pages site"
+git subtree push --prefix gh-pages origin gh-pages
+```
+
+In the repository's **Settings → Pages**, choose **Deploy from a branch**, select `gh-pages` and `/(root)`. GitHub Pages serves the files at `https://booom-gang.github.io/jones-portfolio/`. Repeat the build, commit, and subtree push when publishing updates. GitHub Pages also supports publishing only the repository root or `/docs` from the default branch; the `gh-pages` branch above is what makes this generated `gh-pages/` folder usable without Actions.
+
+Set `FRONTEND_ORIGINS` on Render to `https://booom-gang.github.io` (origin only, without the repository path). Add the same origin to `r2-cors.json` and apply that configuration to the private R2 bucket for direct video uploads. GitHub Pages cannot configure custom response security headers; review this limitation if you depend on them.
 
 ## Visual editing
 
