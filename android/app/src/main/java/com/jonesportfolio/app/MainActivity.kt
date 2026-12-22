@@ -11,6 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +30,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,10 +43,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,11 +67,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.ImageLoader
+import coil.decode.SvgDecoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -84,6 +95,16 @@ private val White = Color.White
 private val Danger = Color(0xFFA42E25)
 private val Success = Color(0xFF17613C)
 private val Amber = Color(0xFF694D00)
+
+private val mobileNavigationSections = listOf(
+    "Introduction" to 0,
+    "About me" to 2,
+    "Key skills" to 3,
+    "Services I offer" to 4,
+    "Sample projects" to 5,
+    "Tools I use" to 6,
+    "Contact" to 7
+)
 
 private val adminSections = listOf(
     "overview" to "Overview",
@@ -182,6 +203,9 @@ private fun PortfolioApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableStateOf("home") }
+    val homeListState = rememberLazyListState()
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    var pendingHomeSection by remember { mutableStateOf<Int?>(null) }
     var adminSection by rememberSaveable { mutableStateOf("overview") }
     var content by remember { mutableStateOf<JSONObject?>(null) }
     var admin by remember { mutableStateOf<AdminData?>(null) }
@@ -347,6 +371,19 @@ private fun PortfolioApp() {
         }
     }
 
+    LaunchedEffect(tab, pendingHomeSection, content) {
+        when {
+            tab == "home" && pendingHomeSection != null && content != null -> {
+                pendingHomeSection?.let { homeListState.animateScrollToItem(it) }
+                pendingHomeSection = null
+            }
+            tab == "contact" && content != null -> {
+                tab = "home"
+                homeListState.animateScrollToItem(7)
+            }
+        }
+    }
+
     fun refresh() {
         val secret = adminPassword
         scope.launch {
@@ -393,32 +430,55 @@ private fun PortfolioApp() {
         topBar = {
             Surface(color = Paper, shadowElevation = 1.dp) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier.size(38.dp).background(Teal, RoundedCornerShape(6.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("J", color = White, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleLarge)
-                    }
-                    Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
-                        Text(displayName, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                        Text("EXECUTIVE ASSISTANT", color = TealDark, style = MaterialTheme.typography.labelSmall)
-                    }
-                    if (tab != "admin") TextButton(onClick = { tab = "admin" }) { Text("Admin") }
-                }
-            }
-        },
-        bottomBar = {
-            NavigationBar(containerColor = White) {
-                listOf("home" to "Home", "projects" to "Projects", "contact" to "Contact", "admin" to "Admin").forEach { (key, label) ->
-                    NavigationBarItem(
-                        selected = tab == key,
-                        onClick = { tab = key },
-                        icon = { Text(label.take(1), fontWeight = FontWeight.Bold) },
-                        label = { Text(label) }
+                    Text(
+                        displayName,
+                        color = Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
                     )
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(White, RoundedCornerShape(4.dp))
+                                .border(1.dp, Line, RoundedCornerShape(4.dp))
+                                .clickable { menuExpanded = !menuExpanded }
+                                .semantics { contentDescription = "Open navigation menu" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(3) {
+                                    Box(Modifier.width(20.dp).height(2.dp).background(Ink))
+                                }
+                            }
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            mobileNavigationSections.forEach { (label, index) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        pendingHomeSection = index
+                                        tab = "home"
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Admin") },
+                                onClick = {
+                                    menuExpanded = false
+                                    pendingHomeSection = null
+                                    tab = "admin"
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -437,9 +497,14 @@ private fun PortfolioApp() {
                     CircularProgressIndicator(color = Teal)
                 }
             } else when (tab) {
-                "home" -> if (content == null) NetworkError(notice, ::refresh) else PublicHome(
+                "home", "contact" -> if (content == null) NetworkError(notice, ::refresh) else PublicHome(
                     content = content,
-                    onContact = { tab = "contact" },
+                    listState = homeListState,
+                    onContact = {
+                        pendingHomeSection = 7
+                        tab = "home"
+                    },
+                    onAdmin = { tab = "admin" },
                     onProjects = { tab = "projects" },
                     onOpenLink = { openLink(context, it) { notice = it } },
                     onRefresh = ::refresh,
@@ -449,21 +514,6 @@ private fun PortfolioApp() {
                     projects = content?.optJSONArray("projects").objects(),
                     refreshing = refreshing,
                     onRefresh = ::refresh,
-                    onOpenLink = { openLink(context, it) { notice = it } }
-                )
-                "contact" -> ContactForm(
-                    settings = settings,
-                    onSend = { name, email, message, onSuccess ->
-                        perform {
-                            val result = PortfolioApi.send(
-                                "POST",
-                                "/api/contact",
-                                JSONObject().put("name", name).put("email", email).put("message", message)
-                            )
-                            notice = result.optString("message", "Your message has been received.")
-                            onSuccess()
-                        }
-                    },
                     onOpenLink = { openLink(context, it) { notice = it } }
                 )
                 "admin" -> {
@@ -758,7 +808,9 @@ private fun LinearBusyIndicator() {
 @Composable
 private fun PublicHome(
     content: JSONObject?,
+    listState: LazyListState,
     onContact: () -> Unit,
+    onAdmin: () -> Unit,
     onProjects: () -> Unit,
     onOpenLink: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -767,147 +819,309 @@ private fun PublicHome(
     val settings = content?.optJSONObject("settings") ?: JSONObject()
     val services = content?.optJSONArray("services").objects()
     val projects = content?.optJSONArray("projects").objects()
-    val testimonials = content?.optJSONArray("testimonials").objects()
+    val tools = getDisplayedTools(settings.optJSONArray("tools").strings())
     val headshot = settings.optString("headshotFileId").takeIf { it.isNotBlank() && it != "null" }
         ?.let { "${BuildConfig.API_BASE_URL}/api/files/$it" }
+    val phone = settings.optString("phone")
+    val email = settings.optString("email")
+    val whatsapp = settings.optString("whatsapp")
+    val availability = settings.optJSONObject("availability") ?: JSONObject()
+    val videoFileId = settings.optString("videoFileId").takeIf { it.isNotBlank() && it != "null" }
+    val videoUrl = videoFileId?.let { "${BuildConfig.API_BASE_URL}/api/files/$it" }
+        ?: settings.optString("videoEmbedUrl").takeIf { isConfigured(it) }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        item {
-            CardBlock {
-                Eyebrow("CALM, CAPABLE EXECUTIVE SUPPORT")
-                Text(settings.optString("name", "Executive virtual assistant"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Ink)
-                Text(settings.optString("positioning"), color = Muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
-                    Button(onClick = onContact) { Text("Let's talk") }
-                    OutlinedButton(onClick = onProjects) { Text("View projects") }
-                }
-                val availability = settings.optJSONObject("availability") ?: JSONObject()
+        item(key = "introduction") {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
-                    "Available ${availability.optString("hours", "by arrangement")} · Nairobi (UTC+3)",
+                    settings.optString("name", "Executive virtual assistant"),
+                    color = Ink,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(settings.optString("positioning"), color = Muted, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            if (isConfigured(phone)) onOpenLink("tel:${phone.filter { it.isDigit() || it == '+' }}")
+                            else onContact()
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Call me") }
+                    OutlinedButton(
+                        onClick = {
+                            if (isConfigured(email)) onOpenLink("mailto:$email") else onContact()
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Email me") }
+                }
+                Text(
+                    "${java.time.LocalTime.now(java.time.ZoneId.of("Africa/Nairobi")).toString().take(5)} in Nairobi (UTC+3)\nAvailable ${availability.optString("hours", "by arrangement")}, overlapping with ${availability.optString("overlap", "your time zone")}.",
                     color = TealDark,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 14.dp)
+                    modifier = Modifier.padding(top = 2.dp)
                 )
                 if (headshot != null) {
                     AsyncImage(
                         model = headshot,
                         contentDescription = "Profile photo",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(270.dp).padding(top = 14.dp)
+                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(4f / 5f)
                     )
-                }
-            }
-        }
-        item {
-            CardBlock {
-                Eyebrow("A LITTLE ABOUT ME")
-                SectionTitle(settings.optString("about").ifBlank { "Executive assistant support shaped around your priorities." })
-                if (settings.optString("videoFileId").isNotBlank() || settings.optString("videoEmbedUrl").isNotBlank()) {
-                    ActionButton("Watch the introduction") {
-                        val id = settings.optString("videoFileId")
-                        onOpenLink(if (id.isNotBlank() && id != "null") "${BuildConfig.API_BASE_URL}/api/files/$id" else settings.optString("videoEmbedUrl"))
+                } else {
+                    Box(
+                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(4f / 5f)
+                            .background(Color(0xFFE6ECE8)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Portrait", color = Teal, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
-        item {
-            ContentSection("HOW WE BEGIN", "A thoughtful start") {
-                settings.optJSONArray("onboardingSteps").strings().forEachIndexed { index, step ->
-                    Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 5.dp)) {
-                        Text("${(index + 1).toString().padStart(2, '0')}.", color = Teal, fontWeight = FontWeight.Bold)
-                        Text(step, modifier = Modifier.padding(start = 10.dp), color = Muted)
+        item(key = "introduction-video") {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 10.dp)) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        .background(Ink, RoundedCornerShape(6.dp))
+                        .clickable(enabled = videoUrl != null) { onOpenLink(videoUrl.orEmpty()) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier.size(52.dp).border(1.dp, Color(0xFFD5E0DC), RoundedCornerShape(50)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("▶", color = White)
+                        }
+                        Text("Meet me in 60 seconds", color = White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Text("Meet me in 60 seconds.", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+            }
+        }
+        item(key = "about") {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 42.dp)) {
+                Text("About me", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text(settings.optString("about"), color = Muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 14.dp))
+            }
+        }
+        item(key = "skills") {
+            Column(modifier = Modifier.fillMaxWidth().background(Wash).padding(horizontal = 19.dp, vertical = 38.dp)) {
+                Text("Key skills", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text("Core capabilities across the services I offer.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
+                services.forEach { service ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
+                            .background(White, RoundedCornerShape(4.dp)).border(1.dp, Line, RoundedCornerShape(4.dp)),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(3.dp).heightIn(min = 48.dp).background(Teal))
+                        Text(service.optString("title"), color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
                     }
                 }
             }
         }
-        item {
-            ContentSection("WORKING TOGETHER", "Clear, secure communication") {
-                val communication = settings.optJSONObject("communication") ?: JSONObject()
-                DetailRow("Daily updates", communication.optString("daily"))
-                DetailRow("Weekly check-in", communication.optString("weekly"))
-                DetailRow("Response time", communication.optString("responseTime"))
-                settings.optJSONArray("confidentiality").strings().forEach { Text("•  $it", color = Muted, modifier = Modifier.padding(top = 7.dp)) }
-                Text(settings.optString("ndaText"), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-        item { SectionHeading("WAYS I CAN HELP", "Services", "Practical support that gives you more room to lead.") }
-        items(services, key = { it.optString("_id", it.optString("title")) }) { service ->
-            CardBlock {
-                Text(service.optString("title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
-                Text(service.optString("outcome"), color = Muted, modifier = Modifier.padding(top = 5.dp))
-            }
-        }
-        item { SectionHeading("SELECTED WORK", "Sample projects", "Fictional scenarios, presented as examples of my process.") }
-        items(projects.take(3), key = { it.optString("_id", it.optString("slug")) }) { project ->
-            PublicProjectCard(project, onOpenLink)
-        }
-        if (projects.isNotEmpty()) item { OutlinedButton(onClick = onProjects, modifier = Modifier.fillMaxWidth()) { Text("See all projects") } }
-        item {
-            ContentSection("TOOLS", "Comfortable in your workflow") {
-                getDisplayedTools(settings.optJSONArray("tools").strings()).forEach { tool ->
-                    Surface(color = Wash, shape = RoundedCornerShape(5.dp), modifier = Modifier.padding(vertical = 3.dp)) {
-                        Text(tool, color = Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
+        item(key = "services") {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 40.dp)) {
+                Text("Services I offer", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text("Practical support that keeps the details moving.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
+                services.forEach { service ->
+                    CardBlock(modifier = Modifier.padding(bottom = 12.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            ServiceGlyph(service.optString("icon"))
+                            Column(modifier = Modifier.padding(start = 14.dp)) {
+                                Text(service.optString("title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                                Text(service.optString("outcome"), color = Muted, modifier = Modifier.padding(top = 6.dp))
+                            }
+                        }
                     }
                 }
             }
         }
-        settings.optJSONObject("offer")?.let { offer ->
-            if (offer.optString("title").isNotBlank()) {
-                item {
-                    ContentSection("A SIMPLE WAY TO START", offer.optString("title")) {
-                        Text(offer.optString("price"), color = TealDark, fontWeight = FontWeight.Bold)
-                        Text(offer.optString("text"), color = Muted, modifier = Modifier.padding(top = 8.dp))
-                        offer.optJSONArray("includes").strings().forEach { Text("•  $it", color = Muted, modifier = Modifier.padding(top = 5.dp)) }
-                        Text(offer.optString("slots"), color = Muted, modifier = Modifier.padding(top = 8.dp))
-                        ActionButton("Ask about working together", onClick = onContact)
+        item(key = "projects") {
+            Column(modifier = Modifier.fillMaxWidth().background(Wash).padding(horizontal = 19.dp, vertical = 40.dp)) {
+                Text("Sample projects", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text("Every example uses made-up people and companies. These are sample projects, not client work.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
+                if (projects.isEmpty()) {
+                    Text("Project samples are being prepared and will appear here soon.", color = Muted)
+                } else {
+                    projects.forEach { project ->
+                        PublicProjectCard(project, onOpenLink)
                     }
                 }
+                OutlinedButton(onClick = onProjects, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("See all projects") }
             }
         }
-        if (testimonials.isNotEmpty()) {
-            item { SectionHeading("KIND WORDS", "Client feedback") }
-            items(testimonials, key = { it.optString("_id", it.optString("name")) }) { item ->
-                CardBlock {
-                    Text("\"${item.optString("quote")}\"", color = Ink, style = MaterialTheme.typography.bodyLarge)
-                    Text(item.optString("name"), color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-                    Text(item.optString("role"), color = Muted, style = MaterialTheme.typography.bodySmall)
-                }
+        item(key = "tools") {
+            Column(modifier = Modifier.fillMaxWidth().background(Wash).padding(horizontal = 19.dp, vertical = 38.dp)) {
+                Text("Tools I use", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(bottom = 20.dp))
+                ToolIconGrid(tools)
             }
         }
-        item {
-            ContentSection("LET'S TALK", "Tell me what would make your week easier.") {
-                Text("Share what you need help with, and I will get back to you.", color = Muted)
-                ActionButton("Send a message", onClick = onContact)
-                val email = settings.optString("email")
-                if (isConfigured(email)) ActionButton("Email $email", outline = true) { onOpenLink("mailto:$email") }
-                val phone = settings.optString("phone")
-                if (isConfigured(phone)) ActionButton("Call me", outline = true) { onOpenLink("tel:${phone.filter { it.isDigit() || it == '+' }}") }
-                val whatsapp = settings.optString("whatsapp")
-                if (isConfigured(whatsapp)) ActionButton("WhatsApp", outline = true) { onOpenLink("https://wa.me/${whatsapp.filter(Char::isDigit)}") }
-                val linkedin = settings.optString("linkedin")
-                if (isConfigured(linkedin)) ActionButton("LinkedIn", outline = true) { onOpenLink(linkedin) }
-                val booking = settings.optString("booking")
-                if (isConfigured(booking)) ActionButton("Book a conversation", outline = true) { onOpenLink(booking) }
+        item(key = "contact") {
+            Column(modifier = Modifier.fillMaxWidth().background(Color(0xFFE8EFEB)).padding(horizontal = 19.dp, vertical = 38.dp)) {
+                Text("Get in touch", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(bottom = 20.dp))
+                ContactCard("Phone", phone, "Call", "☎", isConfigured(phone), {
+                    onOpenLink("tel:${phone.filter { it.isDigit() || it == '+' }}")
+                })
+                Spacer(Modifier.height(12.dp))
+                ContactCard("WhatsApp", whatsapp, "Message", "◉", isConfigured(whatsapp), {
+                    onOpenLink("https://wa.me/${whatsapp.filter(Char::isDigit)}")
+                })
+                Spacer(Modifier.height(12.dp))
+                ContactCard("Email", email, "Email", "✉", isConfigured(email), {
+                    onOpenLink("mailto:$email")
+                })
             }
         }
-        item {
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-                Text(if (refreshing) "Refreshing..." else "Refresh portfolio")
+        item(key = "footer") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "© ${java.time.Year.now().value} ${settings.optString("name", "Executive Virtual Assistant")}",
+                    color = Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onAdmin) { Text("Admin") }
+                TextButton(onClick = onRefresh, enabled = !refreshing) { Text(if (refreshing) "…" else "Refresh") }
             }
-        }
-        item {
-            Text(
-                "© ${java.time.Year.now().value} ${settings.optString("name", "Executive Virtual Assistant")}",
-                color = Muted,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)
-            )
         }
     }
+}
+
+@Composable
+private fun ServiceGlyph(icon: String) {
+    val glyph = when (icon) {
+        "mail" -> "✉"
+        "calendar" -> "▦"
+        "plane" -> "✈"
+        "notes" -> "▤"
+        "search" -> "⌕"
+        else -> "▣"
+    }
+    Surface(color = Wash, shape = RoundedCornerShape(5.dp), modifier = Modifier.size(42.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(glyph, color = Teal, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun ToolIconGrid(tools: List<String>) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .components { add(SvgDecoder.Factory()) }
+            .build()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tools.chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { tool ->
+                    val asset = toolIconAssets[tool.trim().lowercase()]
+                    Surface(
+                        color = White,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f).height(62.dp).border(1.dp, Line, RoundedCornerShape(6.dp))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (asset != null) {
+                                AsyncImage(
+                                    model = "https://booom-gang.github.io/jones-portfolio/tool-icons/$asset",
+                                    imageLoader = imageLoader,
+                                    contentDescription = tool,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            } else {
+                                Text(
+                                    tool.take(1),
+                                    color = toolFallbackColor(tool),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactCard(
+    title: String,
+    value: String,
+    action: String,
+    glyph: String,
+    available: Boolean,
+    onClick: () -> Unit
+) {
+    CardBlock {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(color = Color(0xFFE3EFEA), shape = RoundedCornerShape(5.dp), modifier = Modifier.size(46.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(glyph, color = Teal, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(title, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (available) value else "Contact details not set",
+                    color = if (available) TealDark else Muted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        Button(onClick = onClick, enabled = available, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 46.dp)) {
+            Text(action)
+        }
+    }
+}
+
+private val toolIconAssets = mapOf(
+    "microsoft excel" to "microsoft-excel.svg",
+    "excel" to "microsoft-excel.svg",
+    "microsoft word" to "microsoft-word.svg",
+    "word" to "microsoft-word.svg",
+    "microsoft powerpoint" to "microsoft-powerpoint.svg",
+    "powerpoint" to "microsoft-powerpoint.svg",
+    "microsoft outlook" to "microsoft-outlook.svg",
+    "outlook" to "microsoft-outlook.svg",
+    "google calendar" to "google-calendar.svg",
+    "calendar" to "google-calendar.svg",
+    "google drive" to "google-drive.svg",
+    "drive" to "google-drive.svg",
+    "gmail" to "gmail.svg",
+    "notion" to "notion.svg",
+    "trello" to "trello.svg",
+    "slack" to "slack.svg",
+    "zoom" to "zoom.svg",
+    "asana" to "asana.svg",
+    "chatgpt" to "openai.svg",
+    "openai" to "openai.svg",
+    "loom" to "loom.svg",
+    "whatsapp" to "whatsapp.svg"
+)
+
+private fun toolFallbackColor(tool: String): Color = when (tool.trim().lowercase()) {
+    "google workspace" -> Color(0xFF4285F4)
+    "calendly" -> Color(0xFF006BFF)
+    "canva" -> Color(0xFF00C4CC)
+    else -> Teal
 }
 
 @Composable
@@ -952,66 +1166,34 @@ private fun NetworkError(message: String, onRetry: () -> Unit) {
 private fun PublicProjectCard(project: JSONObject, onOpenLink: (String) -> Unit) {
     val thumbnailPath = project.optString("thumbnailUrl")
     val pdfPath = project.optString("pdfUrl")
-    CardBlock {
-        if (thumbnailPath.isNotBlank()) {
-            AsyncImage(
-                model = absoluteApiUrl(thumbnailPath),
-                contentDescription = "${project.optString("title")} preview",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(180.dp)
-            )
-        }
-        Text("SAMPLE PROJECT · FICTIONAL SCENARIO", color = TealDark, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
-        Text(project.optString("title"), color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        DetailRow("Problem", project.optString("problem"))
-        DetailRow("What I did", project.optString("whatIDid"))
-        DetailRow("Result", project.optString("result"))
-        if (pdfPath.isNotBlank()) ActionButton("View project PDF", onClick = { onOpenLink(absoluteApiUrl(pdfPath)) })
-    }
-}
-
-@Composable
-private fun ContactForm(
-    settings: JSONObject,
-    onSend: (String, String, String, () -> Unit) -> Unit,
-    onOpenLink: (String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+        colors = CardDefaults.cardColors(containerColor = White),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, Line),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        item { SectionHeading("CONTACT", "Let's talk", "Send a note about the support you are looking for.") }
-        item {
-            CardBlock {
-                AppTextField("Your name", name, { name = it })
-                AppTextField("Email address", email, { email = it })
-                AppTextField("How can I help?", message, { message = it }, multiline = true)
-                ActionButton("Send message") {
-                    onSend(name, email, message) {
-                        name = ""
-                        email = ""
-                        message = ""
-                    }
-                }
+        Column {
+            if (thumbnailPath.isNotBlank()) {
+                AsyncImage(
+                    model = absoluteApiUrl(thumbnailPath),
+                    contentDescription = "${project.optString("title")} preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                )
             }
-        }
-        item {
-            CardBlock {
-                Text("Prefer a direct link?", color = Ink, fontWeight = FontWeight.Bold)
-                val contactEmail = settings.optString("email")
-                if (isConfigured(contactEmail)) ActionButton("Email $contactEmail", outline = true) { onOpenLink("mailto:$contactEmail") }
-                val phone = settings.optString("phone")
-                if (isConfigured(phone)) ActionButton("Call me", outline = true) { onOpenLink("tel:${phone.filter { it.isDigit() || it == '+' }}") }
-                val whatsapp = settings.optString("whatsapp")
-                if (isConfigured(whatsapp)) ActionButton("Message on WhatsApp", outline = true) { onOpenLink("https://wa.me/${whatsapp.filter(Char::isDigit)}") }
-                val linkedin = settings.optString("linkedin")
-                if (isConfigured(linkedin)) ActionButton("LinkedIn", outline = true) { onOpenLink(linkedin) }
-                val booking = settings.optString("booking")
-                if (isConfigured(booking)) ActionButton("Book a conversation", outline = true) { onOpenLink(booking) }
+            Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(color = Color(0xFFE3EFEA), shape = RoundedCornerShape(3.dp)) {
+                        Text("Sample project", color = TealDark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                    }
+                    Text("Fictional scenario", color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                Text(project.optString("title"), color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                DetailRow("Problem", project.optString("problem"))
+                DetailRow("What I did", project.optString("whatIDid"))
+                DetailRow("Result", project.optString("result"))
+                if (pdfPath.isNotBlank()) ActionButton("View full file", onClick = { onOpenLink(absoluteApiUrl(pdfPath)) })
             }
         }
     }

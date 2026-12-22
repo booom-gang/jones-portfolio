@@ -1,6 +1,6 @@
 # Jones Portfolio Android app
 
-This is a standalone native Android application built with Kotlin and Jetpack Compose. It has its own mobile UI and uses the existing Render API and private Cloudflare R2 storage; it does not embed or package the website.
+This is a standalone native Android application built with Kotlin and Jetpack Compose. Its public portfolio follows the website's mobile section order, compact four-column tools grid, and three-bar dropdown navigation. It uses the existing Render API and private Cloudflare R2 storage; it does not embed or package the website.
 
 ## Open and run in Android Studio
 
