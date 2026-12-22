@@ -9,6 +9,18 @@ export function apiUrl(path) {
   return `${apiBaseUrl}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+export function projectWithUrls(project) {
+  return {
+    ...project,
+    pdfUrl: project.pdfFileId ? apiUrl(`/api/files/${project.pdfFileId}`) : null,
+    thumbnailUrl: project.thumbnailFileId ? apiUrl(`/api/files/${project.thumbnailFileId}?variant=thumbnail`) : null
+  };
+}
+
+function normalizePublicContent(content) {
+  return { ...content, projects: content.projects.map(projectWithUrls) };
+}
+
 export function readCachedContent() {
   try {
     const stored = window.localStorage.getItem(contentCacheKey);
@@ -18,7 +30,7 @@ export function readCachedContent() {
       && Array.isArray(parsed.services)
       && Array.isArray(parsed.projects)
       && Array.isArray(parsed.testimonials)
-      ? parsed
+      ? normalizePublicContent(parsed)
       : null;
   } catch {
     return null;
@@ -40,8 +52,9 @@ export async function fetchPublicContent() {
   if (!payload.settings || !Array.isArray(payload.services) || !Array.isArray(payload.projects) || !Array.isArray(payload.testimonials)) {
     throw new Error("The server returned incomplete portfolio content.");
   }
-  writeCachedContent(payload);
-  return payload;
+  const content = normalizePublicContent(payload);
+  writeCachedContent(content);
+  return content;
 }
 
 export async function apiRequest(url, options = {}) {

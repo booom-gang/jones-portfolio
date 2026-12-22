@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { siCalendly, siGoogle, siWhatsapp } from "simple-icons";
-import { apiRequest, apiUrl, fetchPublicContent, jsonOptions, readCachedContent, writeCachedContent } from "./api.js";
+import { apiRequest, apiUrl, fetchPublicContent, jsonOptions, projectWithUrls, readCachedContent, writeCachedContent } from "./api.js";
 
 const publicAsset = (path) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
 const iconPaths = {
@@ -1487,12 +1487,4 @@ function updatePathValue(source, path, value) {
   }
   destination[parts[parts.length - 1]] = value;
   return result;
-}
-
-function projectWithUrls(project) {
-  return {
-    ...project,
-    pdfUrl: project.pdfFileId ? apiUrl(`/api/files/${project.pdfFileId}`) : null,
-    thumbnailUrl: project.thumbnailFileId ? apiUrl(`/api/files/${project.thumbnailFileId}?variant=thumbnail`) : null
-  };
 }
