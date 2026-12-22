@@ -1,6 +1,6 @@
 # Executive virtual assistant portfolio
 
-React, Vite, Express, MongoDB Atlas, and private Cloudflare R2 storage. The frontend is hosted on GitHub Pages from a manually published `gh-pages` branch; the API runs on Render. The public portfolio is also the visual editor: click **Admin** at the bottom of the page, enter the admin password, then click visible content to edit it in place.
+React, Vite, Express, MongoDB Atlas, and private Cloudflare R2 storage. The frontend is built and deployed to GitHub Pages by GitHub Actions whenever a commit is pushed to `main`; the API runs on Render. The public portfolio is also the visual editor: click **Admin** at the bottom of the page, enter the admin password, then click visible content to edit it in place.
 
 ## Project layout
 
@@ -48,16 +48,9 @@ Render's free service may sleep when idle. Browser caching and stale responses h
 
 The frontend builds into the repository-root `gh-pages/` folder, using the project-site base path `/jones-portfolio/`. It calls the Render API directly; set `VITE_API_BASE_URL` at build time only if the API URL differs from `https://executive-va-portfolio.onrender.com`. The generated `404.html` preserves the `/admin` and `/projects` routes on GitHub Pages.
 
-To publish without GitHub Actions, build and commit the generated site, then push that folder's contents to a `gh-pages` branch:
+The `.github/workflows/deploy-pages.yml` workflow builds the site and deploys it to GitHub Pages on every push to `main`. Each push appears as a GitHub Actions run with separate build and deploy jobs. To enable it, open the repository's **Settings → Pages**, change **Build and deployment → Source** to **GitHub Actions**, and save. You can also start a deployment manually from the **Actions → Deploy GitHub Pages → Run workflow** page.
 
-```powershell
-npm run build
-git add gh-pages
-git commit -m "Build GitHub Pages site"
-git subtree push --prefix gh-pages origin gh-pages
-```
-
-In the repository's **Settings → Pages**, choose **Deploy from a branch**, select `gh-pages` and `/(root)`. GitHub Pages serves the files at `https://booom-gang.github.io/jones-portfolio/`. Repeat the build, commit, and subtree push when publishing updates. GitHub Pages also supports publishing only the repository root or `/docs` from the default branch; the `gh-pages` branch above is what makes this generated `gh-pages/` folder usable without Actions.
+GitHub Pages serves the site at `https://booom-gang.github.io/jones-portfolio/`. A local commit will not deploy until it is pushed to `main`; after the push, follow the workflow run under **Actions** to watch the build and deployment.
 
 The Render Blueprint sets `FRONTEND_ORIGINS` to `https://booom-gang.github.io` (origin only, without the repository path). For an existing Render service, sync the Blueprint or set this environment variable manually and redeploy. Add the same origin to `r2-cors.json` and apply that configuration to the private R2 bucket for direct video uploads. GitHub Pages cannot configure custom response security headers; review this limitation if you depend on them.
 
