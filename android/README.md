@@ -10,4 +10,4 @@ This is a standalone native Android application built with Kotlin and Jetpack Co
 
 The app calls `https://executive-va-portfolio.onrender.com` by default. Change `API_BASE_URL` in `app/build.gradle.kts` if the deployed API address changes. Android's system picker is used for project PDFs, images, and introduction videos; the admin password is kept in app memory only.
 
-The public portfolio is cached on-device for offline viewing. Admin edits, contact form messages, media uploads, and storage maintenance use the same backend endpoints and data as the web app.
+The public portfolio is cached on-device for offline viewing. Published project PDFs open in the app's native page-by-page reader rather than a browser. Admin edits, contact form messages, media uploads, and storage maintenance use the same backend endpoints and data as the web app.

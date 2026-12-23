@@ -12,6 +12,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val releaseNotes: String,
+    val forceUpdate: Boolean
+)
+
 object PortfolioApi {
     private const val CONNECT_TIMEOUT_MS = 30_000
     private const val READ_TIMEOUT_MS = 90_000
@@ -25,6 +33,53 @@ object PortfolioApi {
         body: JSONObject? = null,
         password: String? = null
     ): JSONObject = withContext(Dispatchers.IO) { request(method, path, body, password) }
+
+    suspend fun downloadFile(url: String): ByteArray = withContext(Dispatchers.IO) {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("Accept", "application/pdf")
+        }
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val response = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val message = try {
+                    JSONObject(response).optString("error", "The project PDF could not be downloaded (HTTP $status).")
+                } catch (_: Exception) {
+                    "The project PDF could not be downloaded (HTTP $status)."
+                }
+                throw IOException(message)
+            }
+            connection.inputStream.use { input ->
+                input.readBytes().takeIf { it.isNotEmpty() }
+                    ?: throw IOException("The project PDF is empty.")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    suspend fun checkAppUpdate(): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        try {
+            val response = request("GET", "/api/app-version", null, null)
+            val update = response.optJSONObject("appUpdate") ?: response
+            val remoteCode = update.optInt("versionCode", 0)
+            val remoteName = update.optString("versionName", "")
+            val apkUrl = update.optString("apkUrl", "")
+            if (remoteCode > BuildConfig.VERSION_CODE || (remoteName.isNotBlank() && remoteName != BuildConfig.VERSION_NAME && remoteCode >= BuildConfig.VERSION_CODE)) {
+                AppUpdateInfo(
+                    versionCode = remoteCode,
+                    versionName = remoteName.ifBlank { "1.0.0" },
+                    apkUrl = apkUrl,
+                    releaseNotes = update.optString("releaseNotes", "A new update is available."),
+                    forceUpdate = update.optBoolean("forceUpdate", false)
+                )
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     suspend fun uploadFile(context: Context, uri: Uri, password: String): JSONObject =
         withContext(Dispatchers.IO) {

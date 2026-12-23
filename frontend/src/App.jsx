@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { siCalendly, siGoogle, siWhatsapp } from "simple-icons";
 import { apiRequest, apiUrl, fetchPublicContent, jsonOptions, projectWithUrls, readCachedContent, writeCachedContent } from "./api.js";
 
@@ -469,6 +469,75 @@ function ContentState({ loading, error, retry, hasData }) {
     : null;
 }
 
+function PdfViewerPage() {
+  const { fileId } = useParams();
+  const location = useLocation();
+  const previewUrl = location.state?.pdfUrl?.startsWith("blob:") ? location.state.pdfUrl : "";
+  const title = location.state?.title || "Project PDF";
+  const returnTo = location.state?.returnTo || "/#projects";
+  const [pdfUrl, setPdfUrl] = useState(previewUrl);
+  const [loading, setLoading] = useState(!previewUrl);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (previewUrl) {
+      setPdfUrl(previewUrl);
+      setLoading(false);
+      setError("");
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let objectUrl = "";
+    setPdfUrl("");
+    setLoading(true);
+    setError("");
+
+    async function loadPdf() {
+      try {
+        const response = await fetch(apiUrl(`/api/files/${encodeURIComponent(fileId)}`), {
+          credentials: "omit",
+          headers: { Accept: "application/pdf" },
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          throw new Error(payload.error || "The project PDF could not be loaded.");
+        }
+        objectUrl = URL.createObjectURL(await response.blob());
+        setPdfUrl(objectUrl);
+      } catch (requestError) {
+        if (!controller.signal.aborted) {
+          setError(requestError.message || "The project PDF could not be loaded.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    loadPdf();
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [fileId, previewUrl]);
+
+  return (
+    <main className="pdf-reader-page">
+      <header className="pdf-reader-toolbar">
+        <Link className="text-link" to={returnTo}>← Back</Link>
+        <h1>{title}</h1>
+        {pdfUrl && <a className="button button-outline" href={pdfUrl} download={`project-${fileId}.pdf`}>Download</a>}
+      </header>
+      {loading
+        ? <div className="pdf-reader-state"><span className="spinner" />Loading project PDF…</div>
+        : error
+          ? <div className="pdf-reader-state" role="alert"><p>{error}</p><Link className="button button-outline" to={returnTo}>Return to portfolio</Link></div>
+          : <iframe className="pdf-reader-frame" src={pdfUrl} title={title} />}
+    </main>
+  );
+}
+
 function NairobiClock({ availability, editing, onEdit }) {
   const [time, setTime] = useState(() => new Date());
   useEffect(() => {
@@ -521,6 +590,7 @@ function ProjectCard({
   onMove,
   onDelete
 }) {
+  const location = useLocation();
   const pdfInput = useRef(null);
   const thumbnailInput = useRef(null);
   const hasProjectFiles = Boolean(project.pdfFileId && project.thumbnailFileId);
@@ -568,7 +638,16 @@ function ProjectCard({
         </dl>
         {!compact && pageSize && <p className="file-meta">{pageSize}</p>}
         {project.pdfUrl
-          ? <a className="button project-file-link" href={project.pdfUrl} target="_blank" rel="noopener" aria-label={`View full file for ${project.title}, opens in a new tab`}>View full file <span aria-hidden="true">↗</span></a>
+          ? <Link
+            className="button project-file-link"
+            to={`/pdf/${encodeURIComponent(project.pdfFileId || "preview")}`}
+            state={{
+              title: project.title,
+              returnTo: location.pathname === "/" ? "/#projects" : location.pathname,
+              ...(project.pdfUrl.startsWith("blob:") ? { pdfUrl: project.pdfUrl } : {})
+            }}
+            aria-label={`View full file for ${project.title}`}
+          >View full file</Link>
           : <p className="file-meta">{editing ? "Upload a PDF to complete this project." : "Project file coming soon."}</p>}
       </div>
     </article>
@@ -1456,6 +1535,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage {...pageProps} />} />
         <Route path="/projects" element={<ProjectsPage {...pageProps} />} />
+        <Route path="/pdf/:fileId" element={<PdfViewerPage />} />
         <Route path="/admin" element={<HomePage {...pageProps} adminPage />} />
         <Route path="*" element={<HomePage {...pageProps} />} />
       </Routes>

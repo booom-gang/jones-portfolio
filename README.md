@@ -18,6 +18,8 @@ gh-pages/               Local Vite build output for GitHub Pages
 
 MongoDB stores site content and file metadata. The private R2 bucket stores PDFs, images, and optional intro videos, so uploads survive Render deploys. The app streams approved files through `/api/files/:id`; bucket credentials and direct object URLs are never exposed to visitors.
 
+Published project PDFs open in an in-site viewer on the web, with a download option. In the Android app, they open in a native page-by-page reader instead of launching a browser.
+
 ## Local setup
 
 1. Install Node.js 22.

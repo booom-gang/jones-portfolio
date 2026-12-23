@@ -3,15 +3,20 @@ package com.jonesportfolio.app
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,21 +72,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.ImageLoader
 import coil.decode.SvgDecoder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.util.ArrayList
 import java.util.HashSet
@@ -206,6 +221,8 @@ private fun PortfolioApp() {
     val homeListState = rememberLazyListState()
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var pendingHomeSection by remember { mutableStateOf<Int?>(null) }
+    var pdfFile by remember { mutableStateOf<File?>(null) }
+    var pdfReturnTab by rememberSaveable { mutableStateOf("home") }
     var adminSection by rememberSaveable { mutableStateOf("overview") }
     var content by remember { mutableStateOf<JSONObject?>(null) }
     var admin by remember { mutableStateOf<AdminData?>(null) }
@@ -219,6 +236,33 @@ private fun PortfolioApp() {
     var confirmation by remember { mutableStateOf<ConfirmState?>(null) }
     var pendingUpload by remember { mutableStateOf<UploadTarget?>(null) }
     var loginPassword by remember { mutableStateOf("") }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+
+    fun checkUpdate(currentContent: JSONObject? = content) {
+        scope.launch {
+            val update = PortfolioApi.checkAppUpdate()
+            if (update != null) {
+                availableUpdate = update
+            } else {
+                val settingsUpdate = currentContent?.optJSONObject("appUpdate")
+                    ?: currentContent?.optJSONObject("settings")?.optJSONObject("appUpdate")
+                if (settingsUpdate != null) {
+                    val remoteCode = settingsUpdate.optInt("versionCode", 0)
+                    val remoteName = settingsUpdate.optString("versionName", "")
+                    if (remoteCode > BuildConfig.VERSION_CODE || (remoteName.isNotBlank() && remoteName != BuildConfig.VERSION_NAME && remoteCode >= BuildConfig.VERSION_CODE)) {
+                        availableUpdate = AppUpdateInfo(
+                            versionCode = remoteCode,
+                            versionName = remoteName.ifBlank { "1.0.0" },
+                            apkUrl = settingsUpdate.optString("apkUrl", ""),
+                            releaseNotes = settingsUpdate.optString("releaseNotes", "A new update is available."),
+                            forceUpdate = settingsUpdate.optBoolean("forceUpdate", false)
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun refreshPublic() {
         val response = PortfolioApi.get("/api/content")
@@ -227,6 +271,46 @@ private fun PortfolioApp() {
             .edit()
             .putString("public-content", response.toString())
             .apply()
+    }
+
+    fun closePdf() {
+        pdfFile?.delete()
+        pdfFile = null
+        tab = pdfReturnTab
+    }
+
+    fun openPdf(url: String) {
+        if (busy) return
+        pdfReturnTab = tab
+        scope.launch {
+            busy = true
+            notice = ""
+            var downloadedFile: File? = null
+            try {
+                val bytes = PortfolioApi.downloadFile(url)
+                downloadedFile = withContext(Dispatchers.IO) {
+                    File.createTempFile("portfolio-project-", ".pdf", context.cacheDir).apply {
+                        try {
+                            writeBytes(bytes)
+                        } catch (error: Exception) {
+                            delete()
+                            throw error
+                        }
+                    }
+                }
+                pdfFile?.delete()
+                pdfFile = downloadedFile
+                tab = "pdf"
+            } catch (error: CancellationException) {
+                downloadedFile?.delete()
+                throw error
+            } catch (error: Exception) {
+                downloadedFile?.delete()
+                notice = error.message ?: "The project PDF could not be opened."
+            } finally {
+                busy = false
+            }
+        }
     }
 
     suspend fun refreshAdmin(secret: String): AdminData {
@@ -364,6 +448,7 @@ private fun PortfolioApp() {
         loading = content == null
         try {
             refreshPublic()
+            checkUpdate(content)
         } catch (error: Exception) {
             notice = error.message ?: "The portfolio could not be loaded."
         } finally {
@@ -390,6 +475,7 @@ private fun PortfolioApp() {
             refreshing = true
             try {
                 refreshPublic()
+                checkUpdate(content)
                 if (secret != null) admin = refreshAdmin(secret)
             } catch (error: Exception) {
                 notice = error.message ?: "Refresh failed."
@@ -420,6 +506,7 @@ private fun PortfolioApp() {
     BackHandler(enabled = editor != null || tab != "home") {
         when {
             editor != null -> editor = null
+            tab == "pdf" -> closePdf()
             tab == "admin" && adminSection != "overview" -> adminSection = "overview"
             else -> tab = "home"
         }
@@ -433,50 +520,79 @@ private fun PortfolioApp() {
                     modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        displayName,
-                        color = Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .background(White, RoundedCornerShape(4.dp))
-                                .border(1.dp, Line, RoundedCornerShape(4.dp))
-                                .clickable { menuExpanded = !menuExpanded }
-                                .semantics { contentDescription = "Open navigation menu" },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                repeat(3) {
-                                    Box(Modifier.width(20.dp).height(2.dp).background(Ink))
+                    if (tab == "pdf") {
+                        TextButton(onClick = ::closePdf) { Text("‹ Back") }
+                        Text("Project PDF", color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    } else {
+                        Text(
+                            displayName,
+                            color = Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(White, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Line, RoundedCornerShape(4.dp))
+                                    .clickable { menuExpanded = !menuExpanded }
+                                    .semantics { contentDescription = "Open navigation menu" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    repeat(3) {
+                                        Box(Modifier.width(20.dp).height(2.dp).background(Ink))
+                                    }
                                 }
                             }
-                        }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            mobileNavigationSections.forEach { (label, index) ->
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                modifier = Modifier.widthIn(min = 224.dp, max = 280.dp),
+                                shape = RoundedCornerShape(4.dp),
+                                containerColor = White,
+                                shadowElevation = 12.dp,
+                                border = BorderStroke(1.dp, Line)
+                            ) {
+                                mobileNavigationSections.forEach { (label, index) ->
+                                    val selected = tab == "home" && homeListState.firstVisibleItemIndex == index
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                label,
+                                                color = if (selected) TealDark else Ink,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Box(
+                                                Modifier.width(3.dp)
+                                                    .height(22.dp)
+                                                    .background(if (selected) Teal else White)
+                                            )
+                                        },
+                                        modifier = Modifier.padding(horizontal = 5.dp)
+                                            .background(if (selected) Color(0xFFE3EFEA) else White, RoundedCornerShape(3.dp)),
+                                        onClick = {
+                                            menuExpanded = false
+                                            pendingHomeSection = index
+                                            tab = "home"
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text(label) },
+                                    text = { Text("Admin") },
                                     onClick = {
                                         menuExpanded = false
-                                        pendingHomeSection = index
-                                        tab = "home"
+                                        pendingHomeSection = null
+                                        tab = "admin"
                                     }
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Admin") },
-                                onClick = {
-                                    menuExpanded = false
-                                    pendingHomeSection = null
-                                    tab = "admin"
-                                }
-                            )
                         }
                     }
                 }
@@ -494,7 +610,27 @@ private fun PortfolioApp() {
             }
             if (loading && content == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Teal)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Surface(
+                            color = Teal,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.size(68.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("J", color = White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        CircularProgressIndicator(color = Teal)
+                        Text(
+                            "v${BuildConfig.VERSION_NAME}",
+                            color = Muted,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             } else when (tab) {
                 "home", "contact" -> if (content == null) NetworkError(notice, ::refresh) else PublicHome(
@@ -507,6 +643,7 @@ private fun PortfolioApp() {
                     onAdmin = { tab = "admin" },
                     onProjects = { tab = "projects" },
                     onOpenLink = { openLink(context, it) { notice = it } },
+                    onOpenPdf = ::openPdf,
                     onRefresh = ::refresh,
                     refreshing = refreshing
                 )
@@ -514,8 +651,10 @@ private fun PortfolioApp() {
                     projects = content?.optJSONArray("projects").objects(),
                     refreshing = refreshing,
                     onRefresh = ::refresh,
-                    onOpenLink = { openLink(context, it) { notice = it } }
+                    onOpenPdf = ::openPdf
                 )
+                "pdf" -> pdfFile?.let { PdfReader(it) }
+                    ?: NetworkError("The PDF could not be opened.", ::closePdf)
                 "admin" -> {
                     if (secret == null || adminState == null) {
                         AdminLogin(
@@ -794,6 +933,64 @@ private fun PortfolioApp() {
             dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Cancel") } }
         )
     }
+
+    availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = { if (!update.forceUpdate) availableUpdate = null },
+            title = { Text("Update Available (v${update.versionName})") },
+            text = {
+                Column {
+                    Text(
+                        update.releaseNotes.ifBlank { "A new version of Jones Portfolio is available. Update now to get the latest improvements." },
+                        color = Ink,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (downloadingUpdate) {
+                        Spacer(Modifier.height(12.dp))
+                        androidx.compose.material3.LinearProgressIndicator(color = Teal, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            "Downloading update APK...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !downloadingUpdate && update.apkUrl.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            downloadingUpdate = true
+                            try {
+                                val bytes = PortfolioApi.downloadFile(update.apkUrl)
+                                val apkFile = withContext(Dispatchers.IO) {
+                                    File(context.cacheDir, "update-v${update.versionName}.apk").apply {
+                                        writeBytes(bytes)
+                                    }
+                                }
+                                installApk(context, apkFile)
+                            } catch (error: Exception) {
+                                notice = error.message ?: "Failed to download update APK."
+                            } finally {
+                                downloadingUpdate = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (downloadingUpdate) "Downloading..." else "Update Now")
+                }
+            },
+            dismissButton = if (!update.forceUpdate) {
+                {
+                    TextButton(enabled = !downloadingUpdate, onClick = { availableUpdate = null }) {
+                        Text("Later")
+                    }
+                }
+            } else null
+        )
+    }
 }
 
 @Composable
@@ -813,6 +1010,7 @@ private fun PublicHome(
     onAdmin: () -> Unit,
     onProjects: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onOpenPdf: (String) -> Unit,
     onRefresh: () -> Unit,
     refreshing: Boolean
 ) {
@@ -853,13 +1051,15 @@ private fun PublicHome(
                             if (isConfigured(phone)) onOpenLink("tel:${phone.filter { it.isDigit() || it == '+' }}")
                             else onContact()
                         },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(4.dp)
                     ) { Text("Call me") }
                     OutlinedButton(
                         onClick = {
                             if (isConfigured(email)) onOpenLink("mailto:$email") else onContact()
                         },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(4.dp)
                     ) { Text("Email me") }
                 }
                 Text(
@@ -919,8 +1119,7 @@ private fun PublicHome(
                 Text("Core capabilities across the services I offer.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
                 services.forEach { service ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)
-                            .background(White, RoundedCornerShape(4.dp)).border(1.dp, Line, RoundedCornerShape(4.dp)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).background(White),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.width(3.dp).heightIn(min = 48.dp).background(Teal))
@@ -954,10 +1153,14 @@ private fun PublicHome(
                     Text("Project samples are being prepared and will appear here soon.", color = Muted)
                 } else {
                     projects.forEach { project ->
-                        PublicProjectCard(project, onOpenLink)
+                        PublicProjectCard(project, onOpenPdf)
                     }
                 }
-                OutlinedButton(onClick = onProjects, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text("See all projects") }
+                OutlinedButton(
+                    onClick = onProjects,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    shape = RoundedCornerShape(4.dp)
+                ) { Text("See all projects") }
             }
         }
         item(key = "tools") {
@@ -983,36 +1186,110 @@ private fun PublicHome(
             }
         }
         item(key = "footer") {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth().background(Ink).padding(horizontal = 12.dp, vertical = 18.dp)
             ) {
                 Text(
                     "© ${java.time.Year.now().value} ${settings.optString("name", "Executive Virtual Assistant")}",
-                    color = Muted,
+                    color = Color(0xFFE9F0ED),
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                 )
-                TextButton(onClick = onAdmin) { Text("Admin") }
-                TextButton(onClick = onRefresh, enabled = !refreshing) { Text(if (refreshing) "…" else "Refresh") }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FooterLink("Email", Modifier.weight(1f)) {
+                        if (isConfigured(email)) onOpenLink("mailto:$email") else onContact()
+                    }
+                    FooterLink("Projects", Modifier.weight(1f), onClick = onProjects)
+                    FooterLink("Contact", Modifier.weight(1f), onClick = onContact)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FooterLink("Admin", onClick = onAdmin)
+                    FooterLink(
+                        if (refreshing) "Refreshing…" else "Refresh",
+                        onClick = onRefresh,
+                        enabled = !refreshing
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ServiceGlyph(icon: String) {
-    val glyph = when (icon) {
-        "mail" -> "✉"
-        "calendar" -> "▦"
-        "plane" -> "✈"
-        "notes" -> "▤"
-        "search" -> "⌕"
-        else -> "▣"
+private fun FooterLink(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFE9F0ED))
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
-    Surface(color = Wash, shape = RoundedCornerShape(5.dp), modifier = Modifier.size(42.dp)) {
+}
+
+@Composable
+private fun ServiceGlyph(icon: String) {
+    Surface(color = Wash, shape = RoundedCornerShape(4.dp), modifier = Modifier.size(42.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            Text(glyph, color = Teal, style = MaterialTheme.typography.titleLarge)
+            Canvas(Modifier.size(24.dp)) {
+                val left = size.width * 0.12f
+                val right = size.width * 0.88f
+                val top = size.height * 0.18f
+                val bottom = size.height * 0.82f
+                val stroke = size.minDimension * 0.075f
+                val style = Stroke(width = stroke)
+                when (icon) {
+                    "mail" -> {
+                        drawRect(Teal, androidx.compose.ui.geometry.Offset(left, top + 2), androidx.compose.ui.geometry.Size(right - left, bottom - top - 2), style = style)
+                        drawLine(Teal, androidx.compose.ui.geometry.Offset(left, top + 2), androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.58f), stroke)
+                        drawLine(Teal, androidx.compose.ui.geometry.Offset(right, top + 2), androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.58f), stroke)
+                    }
+                    "calendar" -> {
+                        drawRoundRect(Teal, androidx.compose.ui.geometry.Offset(left, top + 2), androidx.compose.ui.geometry.Size(right - left, bottom - top - 2), CornerRadius(2.dp.toPx()), style = style)
+                        drawLine(Teal, androidx.compose.ui.geometry.Offset(left, size.height * 0.43f), androidx.compose.ui.geometry.Offset(right, size.height * 0.43f), stroke)
+                        drawLine(Teal, androidx.compose.ui.geometry.Offset(size.width * 0.34f, top), androidx.compose.ui.geometry.Offset(size.width * 0.34f, size.height * 0.32f), stroke)
+                        drawLine(Teal, androidx.compose.ui.geometry.Offset(size.width * 0.66f, top), androidx.compose.ui.geometry.Offset(size.width * 0.66f, size.height * 0.32f), stroke)
+                    }
+                    "plane" -> {
+                        val path = Path().apply {
+                            moveTo(size.width * 0.08f, size.height * 0.52f)
+                            lineTo(size.width * 0.92f, size.height * 0.12f)
+                            lineTo(size.width * 0.68f, size.height * 0.9f)
+                            lineTo(size.width * 0.49f, size.height * 0.58f)
+                            close()
+                            moveTo(size.width * 0.49f, size.height * 0.58f)
+                            lineTo(size.width * 0.92f, size.height * 0.12f)
+                        }
+                        drawPath(path, Teal, style = style)
+                    }
+                    "notes" -> {
+                        drawRoundRect(Teal, androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(right - left, bottom - top), CornerRadius(1.dp.toPx()), style = style)
+                        listOf(.4f, .56f, .72f).forEach { y ->
+                            drawLine(Teal, androidx.compose.ui.geometry.Offset(size.width * .32f, size.height * y), androidx.compose.ui.geometry.Offset(size.width * .72f, size.height * y), stroke)
+                        }
+                    }
+                    "search" -> {
+                        drawCircle(Teal, size.minDimension * .27f, androidx.compose.ui.geometry.Offset(size.width * .43f, size.height * .42f), style = style)
+                        drawLine(Teal, androidx.compose.ui.geometry.Offset(size.width * .63f, size.height * .63f), androidx.compose.ui.geometry.Offset(size.width * .9f, size.height * .9f), stroke)
+                    }
+                    else -> {
+                        val folder = Path().apply {
+                            moveTo(left, size.height * .32f)
+                            lineTo(size.width * .4f, size.height * .32f)
+                            lineTo(size.width * .5f, size.height * .43f)
+                            lineTo(right, size.height * .43f)
+                            lineTo(right, bottom)
+                            lineTo(left, bottom)
+                            close()
+                        }
+                        drawPath(folder, Teal, style = style)
+                    }
+                }
+            }
         }
     }
 }
@@ -1086,13 +1363,131 @@ private fun ContactCard(
                 )
             }
         }
-        Button(onClick = onClick, enabled = available, modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 46.dp)) {
+        Button(
+            onClick = onClick,
+            enabled = available,
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 46.dp),
+            shape = RoundedCornerShape(4.dp)
+        ) {
             Text(action)
         }
     }
 }
 
+private data class RenderedPdfPage(val pageCount: Int, val bitmap: Bitmap)
+
+@Composable
+private fun PdfReader(file: File) {
+    var pageCount by remember(file) { mutableStateOf(0) }
+    var currentPage by remember(file) { mutableStateOf(0) }
+    var pageBitmap by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var loading by remember(file) { mutableStateOf(true) }
+    var readerError by remember(file) { mutableStateOf("") }
+
+    LaunchedEffect(file, currentPage) {
+        loading = true
+        readerError = ""
+        try {
+            val rendered = withContext(Dispatchers.IO) { renderPdfPage(file, currentPage) }
+            pageBitmap = rendered.bitmap
+            pageCount = rendered.pageCount
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            readerError = error.message ?: "This PDF could not be displayed."
+        } finally {
+            loading = false
+        }
+    }
+
+    DisposableEffect(file) {
+        onDispose { pageBitmap?.recycle() }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(White).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = !loading && currentPage > 0,
+                onClick = { currentPage-- }
+            ) { Text("Previous") }
+            Text(
+                if (pageCount > 0) "Page ${currentPage + 1} of $pageCount" else "Loading PDF",
+                modifier = Modifier.weight(1f),
+                color = Ink,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            OutlinedButton(
+                enabled = !loading && currentPage + 1 < pageCount,
+                onClick = { currentPage++ }
+            ) { Text("Next") }
+        }
+        Box(
+            modifier = Modifier.fillMaxSize().background(Wash),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                readerError.isNotBlank() -> Text(
+                    readerError,
+                    color = Danger,
+                    modifier = Modifier.padding(24.dp),
+                    textAlign = TextAlign.Center
+                )
+                pageBitmap != null -> Box(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Image(
+                        bitmap = pageBitmap!!.asImageBitmap(),
+                        contentDescription = "PDF page ${currentPage + 1}",
+                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                    )
+                }
+                loading -> CircularProgressIndicator(color = Teal)
+            }
+        }
+    }
+}
+
+private fun renderPdfPage(file: File, pageIndex: Int): RenderedPdfPage {
+    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    val renderer = try {
+        PdfRenderer(descriptor)
+    } catch (error: Exception) {
+        descriptor.close()
+        throw error
+    }
+    try {
+        val count = renderer.pageCount
+        if (count == 0) throw IOException("This PDF has no pages.")
+        val page = renderer.openPage(pageIndex.coerceIn(0, count - 1))
+        try {
+            val scale = minOf(1f, 1800f / page.width, 2400f / page.height)
+            val width = (page.width * scale).toInt().coerceAtLeast(1)
+            val height = (page.height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            try {
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            } catch (error: Exception) {
+                bitmap.recycle()
+                throw error
+            }
+            return RenderedPdfPage(count, bitmap)
+        } finally {
+            page.close()
+        }
+    } finally {
+        renderer.close()
+    }
+}
+
 private val toolIconAssets = mapOf(
+    "microsoft" to "microsoft.svg",
     "microsoft excel" to "microsoft-excel.svg",
     "excel" to "microsoft-excel.svg",
     "microsoft word" to "microsoft-word.svg",
@@ -1129,7 +1524,7 @@ private fun PublicProjects(
     projects: List<JSONObject>,
     refreshing: Boolean,
     onRefresh: () -> Unit,
-    onOpenLink: (String) -> Unit
+    onOpenPdf: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1141,7 +1536,7 @@ private fun PublicProjects(
             item { CardBlock { Text("There are no published projects yet.", color = Muted) } }
         } else {
             items(projects, key = { it.optString("_id", it.optString("slug")) }) { project ->
-                PublicProjectCard(project, onOpenLink)
+                PublicProjectCard(project, onOpenPdf)
             }
         }
         item { OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text(if (refreshing) "Refreshing..." else "Refresh projects") } }
@@ -1163,7 +1558,10 @@ private fun NetworkError(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun PublicProjectCard(project: JSONObject, onOpenLink: (String) -> Unit) {
+private fun PublicProjectCard(
+    project: JSONObject,
+    onOpenPdf: (String) -> Unit
+) {
     val thumbnailPath = project.optString("thumbnailUrl")
     val pdfPath = project.optString("pdfUrl")
     Card(
@@ -1193,7 +1591,7 @@ private fun PublicProjectCard(project: JSONObject, onOpenLink: (String) -> Unit)
                 DetailRow("Problem", project.optString("problem"))
                 DetailRow("What I did", project.optString("whatIDid"))
                 DetailRow("Result", project.optString("result"))
-                if (pdfPath.isNotBlank()) ActionButton("View full file", onClick = { onOpenLink(absoluteApiUrl(pdfPath)) })
+                if (pdfPath.isNotBlank()) ActionButton("View full file", onClick = { onOpenPdf(absoluteApiUrl(pdfPath)) })
             }
         }
     }
@@ -1614,7 +2012,7 @@ private fun CardBlock(modifier: Modifier = Modifier, content: @Composable Column
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = White),
-        shape = RoundedCornerShape(7.dp),
+        shape = RoundedCornerShape(6.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), content = content)
@@ -1629,11 +2027,11 @@ private fun ActionButton(
     onClick: () -> Unit
 ) {
     if (outline) {
-        OutlinedButton(enabled = enabled, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) {
+        OutlinedButton(enabled = enabled, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), shape = RoundedCornerShape(4.dp)) {
             Text(label)
         }
     } else {
-        Button(enabled = enabled, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) {
+        Button(enabled = enabled, onClick = onClick, modifier = Modifier.fillMaxWidth().padding(top = 7.dp), shape = RoundedCornerShape(4.dp)) {
             Text(label)
         }
     }
@@ -1861,5 +2259,23 @@ private fun openLink(context: Context, url: String, onError: (String) -> Unit) {
         onError("No compatible app could open this link.")
     } catch (error: Exception) {
         onError(error.message ?: "The link could not be opened.")
+    }
+}
+
+private fun installApk(context: Context, apkFile: File) {
+    try {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (error: Exception) {
+        throw IOException("Could not launch package installer: ${error.message}", error)
     }
 }
