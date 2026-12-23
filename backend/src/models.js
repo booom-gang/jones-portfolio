@@ -103,6 +103,17 @@ const storedFileSchema = new Schema({
   }
 }, { timestamps: true });
 
+const appReleaseSchema = new Schema({
+  versionCode: { type: Number, required: true, min: 1, unique: true },
+  versionName: { type: String, required: true, maxlength: 32 },
+  releaseNotes: { type: String, default: "", maxlength: 2000 },
+  forceUpdate: { type: Boolean, default: false },
+  key: { type: String, required: true, unique: true },
+  length: { type: Number, required: true, min: 1 },
+  sha256: { type: String, required: true, match: /^[a-f0-9]{64}$/ },
+  uploadedAt: { type: Date, default: Date.now }
+}, { timestamps: true });
+
 export const Settings = mongoose.models.Settings || mongoose.model("Settings", settingsSchema);
 export const Service = mongoose.models.Service || mongoose.model("Service", serviceSchema);
 export const Project = mongoose.models.Project || mongoose.model("Project", projectSchema);
@@ -110,3 +121,4 @@ export const Testimonial = mongoose.models.Testimonial || mongoose.model("Testim
 export const Message = mongoose.models.Message || mongoose.model("Message", messageSchema);
 export const Admin = mongoose.models.Admin || mongoose.model("Admin", adminSchema);
 export const StoredFile = mongoose.models.StoredFile || mongoose.model("StoredFile", storedFileSchema);
+export const AppRelease = mongoose.models.AppRelease || mongoose.model("AppRelease", appReleaseSchema);

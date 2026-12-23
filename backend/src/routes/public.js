@@ -2,11 +2,70 @@ import { Router } from "express";
 import { body } from "express-validator";
 import nodemailer from "nodemailer";
 import mongoose from "mongoose";
-import { Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
+import { AppRelease, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
 import { getFileObject } from "../storage.js";
 import { sendValidationErrors } from "../validation.js";
 
 const router = Router();
+
+router.get("/app-version", async (req, res) => {
+  const release = await AppRelease.findOne().sort({ versionCode: -1 }).lean();
+  res.set("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+  if (!release) {
+    return res.json({
+      versionCode: 0,
+      versionName: "",
+      apkUrl: "",
+      releaseNotes: "",
+      forceUpdate: false
+    });
+  }
+
+  const publicApiUrl = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+  return res.json({
+    versionCode: release.versionCode,
+    versionName: release.versionName,
+    apkUrl: `${publicApiUrl}/api/app-updates/${release.versionCode}`,
+    releaseNotes: release.releaseNotes,
+    forceUpdate: release.forceUpdate
+  });
+});
+
+router.get("/app-updates/:versionCode", async (req, res, next) => {
+  if (!/^[1-9]\d*$/.test(req.params.versionCode)) {
+    return res.status(404).json({ error: "App update not found." });
+  }
+  const versionCode = Number(req.params.versionCode);
+  if (!Number.isSafeInteger(versionCode)) {
+    return res.status(404).json({ error: "App update not found." });
+  }
+
+  const release = await AppRelease.findOne({ versionCode }).lean();
+  if (!release) return res.status(404).json({ error: "App update not found." });
+
+  let object;
+  try {
+    object = await getFileObject(release.key, req.get("range"));
+  } catch (error) {
+    if (error?.name === "InvalidRange" || error?.Code === "InvalidRange") {
+      res.set({ "Accept-Ranges": "bytes", "Content-Range": `bytes */${release.length}` });
+      return res.status(416).end();
+    }
+    return next(error);
+  }
+  res.set({
+    "Accept-Ranges": object.AcceptRanges || "bytes",
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "Content-Disposition": `attachment; filename="jones-portfolio-v${release.versionName}.apk"`,
+    "Content-Length": String(object.ContentLength ?? release.length),
+    "Content-Type": "application/vnd.android.package-archive",
+    "X-Content-Type-Options": "nosniff"
+  });
+  if (object.ContentRange) res.set("Content-Range", object.ContentRange);
+  res.status(object.$metadata?.httpStatusCode === 206 ? 206 : 200);
+  object.Body.on("error", next);
+  return object.Body.pipe(res);
+});
 
 router.get("/content", async (_req, res) => {
   const [settings, services, projects, testimonials] = await Promise.all([

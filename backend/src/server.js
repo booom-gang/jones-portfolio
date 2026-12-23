@@ -11,6 +11,7 @@ import { HttpError } from "./errors.js";
 import { corsForFrontend } from "./middleware.js";
 import { Project, Service, Settings } from "./models.js";
 import { maxUploadBytes } from "./uploads.js";
+import { maxAppApkBytes } from "./app-updates.js";
 import {
   assertStorageEnvironment,
   cleanupPendingFiles,
@@ -91,7 +92,7 @@ app.use((error, _req, res, _next) => {
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     return res.status(status).json({
       error: status === 413
-        ? `The upload exceeds the ${maxUploadBytes / (1024 * 1024)} MB request size limit.`
+        ? `The upload exceeds the ${(error.field === "apk" ? maxAppApkBytes : maxUploadBytes) / (1024 * 1024)} MB request size limit.`
         : "The upload could not be accepted."
     });
   }

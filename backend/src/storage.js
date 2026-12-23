@@ -7,7 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import mongoose from "mongoose";
-import { Project, Settings, StoredFile } from "./models.js";
+import { AppRelease, Project, Settings, StoredFile } from "./models.js";
 import { HttpError } from "./errors.js";
 
 const requiredR2Settings = ["R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"];
@@ -113,6 +113,37 @@ export async function saveBuffer(buffer, filename, metadata, thumbnailBuffer = n
       throw new AggregateError(
         [error, ...cleanupErrors],
         "The upload failed and one or more R2 objects could not be cleaned up."
+      );
+    }
+    throw error;
+  }
+}
+
+export async function saveAppRelease(buffer, release) {
+  const key = `app-releases/${release.versionCode}/${new mongoose.Types.ObjectId().toHexString()}.apk`;
+  const filename = `jones-portfolio-v${release.versionName}.apk`;
+  await getClient().send(new PutObjectCommand({
+    Bucket: getBucketName(),
+    Key: key,
+    Body: buffer,
+    ContentLength: buffer.length,
+    ContentType: "application/vnd.android.package-archive",
+    ContentDisposition: `attachment; filename="${filename}"`
+  }));
+
+  try {
+    return await AppRelease.create({
+      ...release,
+      key,
+      length: buffer.length
+    });
+  } catch (error) {
+    try {
+      await deleteObject(key);
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        "App release save failed and its uploaded APK could not be cleaned up."
       );
     }
     throw error;
@@ -399,21 +430,33 @@ export async function reconcileFileStatuses() {
 }
 
 export async function getR2StorageUsage() {
-  const [result] = await StoredFile.aggregate([
-    {
-      $group: {
-        _id: null,
-        usedBytes: {
-          $sum: { $add: ["$length", { $ifNull: ["$thumbnailLength", 0] }] }
-        },
-        fileCount: { $sum: 1 }
+  const [[fileResult], [releaseResult]] = await Promise.all([
+    StoredFile.aggregate([
+      {
+        $group: {
+          _id: null,
+          usedBytes: {
+            $sum: { $add: ["$length", { $ifNull: ["$thumbnailLength", 0] }] }
+          },
+          fileCount: { $sum: 1 }
+        }
       }
-    }
+    ]),
+    AppRelease.aggregate([
+      {
+        $group: {
+          _id: null,
+          usedBytes: { $sum: "$length" },
+          fileCount: { $sum: 1 }
+        }
+      }
+    ])
   ]);
-  const usedBytes = result?.usedBytes || 0;
+  const usedBytes = (fileResult?.usedBytes || 0) + (releaseResult?.usedBytes || 0);
+  const fileCount = (fileResult?.fileCount || 0) + (releaseResult?.fileCount || 0);
   return {
     usedBytes,
-    fileCount: result?.fileCount || 0,
+    fileCount,
     freeTierLimitBytes: r2FreeTierBytes,
     percentUsed: Math.min(100, (usedBytes / r2FreeTierBytes) * 100)
   };
