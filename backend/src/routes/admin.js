@@ -476,7 +476,7 @@ const apkUpload = multer({
   limits: { fileSize: 100 * 1024 * 1024, files: 1 }
 });
 
-router.post("/app-updates", apkUpload.single("apk"), async (req, res, next) => {
+router.post("/app-updates", requireAdmin, apkUpload.single("apk"), async (req, res, next) => {
   try {
     const versionCode = Number(req.body.versionCode);
     const versionName = String(req.body.versionName || "").trim();

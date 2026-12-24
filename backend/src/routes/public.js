@@ -9,17 +9,21 @@ import { sendValidationErrors } from "../validation.js";
 const router = Router();
 
 router.get("/app-version", async (_req, res) => {
-  const latest = await AppUpdate.findOne().sort({ versionCode: -1 }).lean();
-  if (!latest) {
+  try {
+    const latest = await AppUpdate.findOne().sort({ versionCode: -1 }).lean();
+    if (!latest) {
+      return res.json({ versionCode: 0, versionName: "1.0.0", apkUrl: "", releaseNotes: "", forceUpdate: false });
+    }
+    return res.json({
+      versionCode: latest.versionCode,
+      versionName: latest.versionName,
+      apkUrl: latest.apkUrl || (latest.apkFileId ? `/api/files/${latest.apkFileId}` : ""),
+      releaseNotes: latest.releaseNotes,
+      forceUpdate: latest.forceUpdate
+    });
+  } catch (_error) {
     return res.json({ versionCode: 0, versionName: "1.0.0", apkUrl: "", releaseNotes: "", forceUpdate: false });
   }
-  return res.json({
-    versionCode: latest.versionCode,
-    versionName: latest.versionName,
-    apkUrl: latest.apkUrl || (latest.apkFileId ? `/api/files/${latest.apkFileId}` : ""),
-    releaseNotes: latest.releaseNotes,
-    forceUpdate: latest.forceUpdate
-  });
 });
 
 router.get("/content", async (_req, res) => {
