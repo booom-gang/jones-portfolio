@@ -1,0 +1,206 @@
+name: Verify and deploy portfolio stack
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-stack-main
+  cancel-in-progress: false
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.changes.outputs.backend }}
+      android: ${{ steps.changes.outputs.android }}
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Identify changed components
+        id: changes
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_files="$(git diff --name-only "$BEFORE_SHA" "$PUSH_SHA")"
+          backend=false
+          android=false
+          while IFS= read -r path; do
+            case "$path" in
+              backend/*|package.json|package-lock.json|render.yaml)
+                backend=true
+                ;;
+            esac
+            case "$path" in
+              android/app/src/*|android/app/build.gradle.kts|android/build.gradle.kts|android/settings.gradle.kts|android/gradle/wrapper/*|android/gradlew|android/gradlew.bat)
+                android=true
+                ;;
+            esac
+          done <<< "$changed_files"
+
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run backend tests
+        run: npm test
+
+      - name: Build website
+        run: npm run build
+
+  deploy-render:
+    needs:
+      - detect-changes
+      - verify
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Trigger Render deployment
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::Add RENDER_DEPLOY_HOOK_URL to the repository Actions secrets."
+            exit 1
+          fi
+          curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK_URL"
+
+      - name: Wait for this commit to be live on Render
+        env:
+          PUSH_SHA: ${{ github.sha }}
+          API_URL: https://executive-va-portfolio.onrender.com
+        run: |
+          for attempt in $(seq 1 60); do
+            response="$(curl --fail --silent "$API_URL/api/health" || true)"
+            deployed_commit="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("commit") or "")' 2>/dev/null || true)"
+            if [ "$deployed_commit" = "$PUSH_SHA" ]; then
+              echo "Render is serving commit $PUSH_SHA."
+              exit 0
+            fi
+            echo "Waiting for Render deployment ($attempt/60)..."
+            sleep 20
+          done
+          echo "::error::Render did not report commit $PUSH_SHA as healthy within 20 minutes."
+          exit 1
+
+  publish-android:
+    needs:
+      - detect-changes
+      - verify
+      - deploy-render
+    if: >-
+      always() &&
+      needs.detect-changes.outputs.android == 'true' &&
+      needs.verify.result == 'success' &&
+      (needs.deploy-render.result == 'success' || needs.deploy-render.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore existing Android Studio debug signing key
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add ANDROID_DEBUG_KEYSTORE_BASE64 to repository Actions secrets. It must contain the same debug keystore used to sign the installed app."
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+
+      - name: Build debug APK
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify version bump and publish APK
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          API_URL: https://executive-va-portfolio.onrender.com
+          ADMIN_PASSWORD: ${{ secrets.PORTFOLIO_ADMIN_PASSWORD }}
+          APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          if [ -z "$ADMIN_PASSWORD" ]; then
+            echo "::error::Add PORTFOLIO_ADMIN_PASSWORD to repository Actions secrets."
+            exit 1
+          fi
+
+          current_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' android/app/build.gradle.kts | head -n 1)"
+          current_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' android/app/build.gradle.kts | head -n 1)"
+          previous_file="$(git show "$BEFORE_SHA:android/app/build.gradle.kts" 2>/dev/null || true)"
+          previous_code="$(printf '%s\n' "$previous_file" | sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' | head -n 1)"
+          previous_name="$(printf '%s\n' "$previous_file" | sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' | head -n 1)"
+          previous_code="${previous_code:-1}"
+          previous_name="${previous_name:-1.0.0}"
+
+          if [ -z "$current_code" ] || [ -z "$current_name" ]; then
+            echo "::error::Could not read versionCode/versionName from android/app/build.gradle.kts."
+            exit 1
+          fi
+          if [ "$current_code" -le "$previous_code" ]; then
+            echo "::error::Android code changed but versionCode did not increase (previous $previous_code, current $current_code). Bump versionCode and versionName in Gradle."
+            exit 1
+          fi
+          if [ "$current_name" = "$previous_name" ]; then
+            echo "::error::versionName must change with versionCode (previous and current: $current_name)."
+            exit 1
+          fi
+
+          published="$(curl --fail --silent --show-error "$API_URL/api/app-version")"
+          published_code="$(printf '%s' "$published" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("versionCode",0))')"
+          if [ "$current_code" -le "$published_code" ]; then
+            echo "::error::versionCode $current_code must exceed the latest published server versionCode $published_code."
+            exit 1
+          fi
+
+          release_notes="$(git log -1 --format=%B "$GITHUB_SHA" | python3 -c 'import sys; print(sys.stdin.read()[:2000], end="")')"
+          curl --fail --silent --show-error \
+            --request POST \
+            --header "X-Admin-Password: $ADMIN_PASSWORD" \
+            --form-string "versionCode=$current_code" \
+            --form-string "versionName=$current_name" \
+            --form-string "releaseNotes=$release_notes" \
+            --form-string "forceUpdate=false" \
+            --form "apk=@$APK_PATH;type=application/vnd.android.package-archive" \
+            "$API_URL/api/admin/app-updates"

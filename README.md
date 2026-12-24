@@ -44,42 +44,41 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 4. Open `/admin` on the GitHub Pages site and enter the admin password once. It remains available for edits and uploads until sign-out or page refresh. No seed command is required. If the database is empty, the service creates editable placeholders during startup.
 5. Atlas must allow connections from your Render service's outbound IP ranges. Local development also requires your local public IP. Avoid `0.0.0.0/0` where possible.
 
-Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes.
+Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes. The stack workflow triggers a Render deploy hook for backend changes and waits for the pushed commit to become healthy before publishing an Android update.
 
 ## Android app updates
 
 The Render API stores published APKs in the configured private R2 bucket and exposes the latest release through `/api/app-version`. Each release APK is served from `/api/app-updates/:versionCode`; the API streams it from R2, so Render's temporary filesystem is not used. APK uploads are limited to 100 MB and must be valid APK ZIP archives containing an Android manifest and DEX file.
 
-For each release:
+### One-time workflow setup
 
-1. Keep the same Android application ID and signing key used for the installed app. Increment `versionCode` and update `versionName` in `android/app/build.gradle.kts`.
-2. Build a **signed release APK** in Android Studio or with Gradle. The APK must be signed with the same certificate as the installed app; otherwise Android will refuse the update.
-3. After the updated backend has been deployed to Render, set the admin password in your PowerShell session and upload the APK from the repository root. Set the version and notes to match the build:
+The `.github/workflows/deploy-stack.yml` workflow runs on pushes to `main`. It tests the backend and builds the website; backend changes trigger a Render deploy-hook request and the workflow waits until Render reports that exact commit healthy. Android app source/build changes trigger a Gradle debug build and publish the APK only after validation. The separate `deploy-pages.yml` continues to publish the website at the same GitHub Pages URL.
 
-   ```powershell
-   $env:PORTFOLIO_ADMIN_PASSWORD = "your-admin-password"
-   curl.exe --fail --request POST `
-     --header "X-Admin-Password: $env:PORTFOLIO_ADMIN_PASSWORD" `
-     --form "versionCode=2" `
-     --form "versionName=1.1.0" `
-     --form "releaseNotes=Describe the improvements in this release." `
-     --form "forceUpdate=false" `
-     --form "apk=@android\app\build\outputs\apk\release\app-release.apk;type=application/vnd.android.package-archive" `
-     https://executive-va-portfolio.onrender.com/api/admin/app-updates
-   Remove-Item Env:PORTFOLIO_ADMIN_PASSWORD
-   ```
+Add these values as **repository Actions secrets** under **Settings → Secrets and variables → Actions**. Do not put secret values in Git or chat:
 
-   The API rejects non-increasing version codes. Its response includes the public download URL and SHA-256 checksum. The public `/api/app-version` response is what the Android app checks on launch and refresh; the APK itself remains private in R2 and is streamed through the API. Set `forceUpdate=true` only when users must install that release before continuing.
+- `RENDER_DEPLOY_HOOK_URL`: the deploy hook URL for the Render API service.
+- `PORTFOLIO_ADMIN_PASSWORD`: the admin password used by the API to authorize publishing.
+- `ANDROID_DEBUG_KEYSTORE_BASE64`: Base64-encoded contents of the same `%USERPROFILE%\.android\debug.keystore` that signed the Android app currently installed on devices. GitHub's fresh runner otherwise creates a different debug signing key, and Android will reject updates signed with it.
 
-4. Verify the metadata endpoint returns the new version and that its `apkUrl` responds with an APK before distributing the release. On a device with an older installed version, the app offers **Update Now** or **Later**. Android will still ask the user to confirm installation; apps cannot silently install themselves.
+Create the Render deploy hook in the service's **Settings → Deploy Hook** section. To prepare the keystore secret locally in PowerShell, encode the file and enter the resulting value directly into GitHub's secret form; never paste it into source control or chat:
 
-Use the same `PUBLIC_API_URL` in the Render environment if the API's public domain changes. `render.yaml` sets it to the current Render service URL.
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore"))
+```
+
+Keep the Android application ID unchanged. For each Android app release, increment `versionCode` and update `versionName` in `android/app/build.gradle.kts` following the project's versioning convention, then commit and push. CI rejects an Android app change without a higher code, or a code not higher than the latest server release. Release notes are taken from the commit message, and updates are non-forced by default. Android Studio can still be used locally for development and error checking; CI builds the pushed source independently and publishes `app-debug.apk` to the server.
+
+If the currently installed app was signed with a release key rather than the Android Studio debug key, configure CI with that matching signing setup instead. If the signing key changes, install the first build signed with the new key manually; subsequent updates can be delivered through the app.
+
+The server stores published APKs in the configured private R2 bucket and exposes the latest release through `/api/app-version`. Each release APK is served from `/api/app-updates/:versionCode`; Render's temporary filesystem is not used. APK uploads are limited to 100 MB and must be valid APK ZIP archives containing an Android manifest and DEX file. The app checks for updates on launch and refresh, then lets the user download and open the Android package installer. Android still requires the user to confirm installation; apps cannot silently install themselves.
+
+The Render Blueprint sets `PUBLIC_API_URL` to the current service URL. Update it if the API's public domain changes.
 
 ## GitHub Pages frontend with Render API
 
 The frontend builds into the repository-root `gh-pages/` folder, using the project-site base path `/jones-portfolio/`. It calls the Render API directly; set `VITE_API_BASE_URL` at build time only if the API URL differs from `https://executive-va-portfolio.onrender.com`. The generated `404.html` preserves the `/admin` and `/projects` routes on GitHub Pages.
 
-The `.github/workflows/deploy-pages.yml` workflow builds the site and deploys it to GitHub Pages on every push to `main`. Each push appears as a GitHub Actions run with separate build and deploy jobs. To enable it, open the repository's **Settings → Pages**, change **Build and deployment → Source** to **GitHub Actions**, and save. You can also start a deployment manually from the **Actions → Deploy GitHub Pages → Run workflow** page.
+The `.github/workflows/deploy-pages.yml` workflow builds the site and deploys it to GitHub Pages on every push to `main`. GitHub Pages remains the hosting service that preserves the current site URL; GitHub Actions is already the deployment method. In repository **Settings → Pages**, ensure **Build and deployment → Source** is set to **GitHub Actions**.
 
 GitHub Pages serves the site at `https://booom-gang.github.io/jones-portfolio/`. A local commit will not deploy until it is pushed to `main`; after the push, follow the workflow run under **Actions** to watch the build and deployment.
 

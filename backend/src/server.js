@@ -62,7 +62,10 @@ app.use(helmet({
 app.use(corsForFrontend);
 app.use(express.json({ limit: "256kb" }));
 
-app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+app.get("/api/health", (_req, res) => res.json({
+  status: "ok",
+  commit: process.env.RENDER_GIT_COMMIT || null
+}));
 app.use("/api", rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 240,
