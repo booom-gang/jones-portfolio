@@ -92,26 +92,24 @@ const storedFileSchema = new Schema({
   uploadComplete: { type: Boolean, default: true },
   operationLockUntil: { type: Date, default: null },
   metadata: {
-    kind: { type: String, required: true, enum: ["pdf", "image", "video"] },
+    kind: { type: String, required: true, enum: ["pdf", "image", "video", "apk"] },
     mimeType: {
       type: String,
       required: true,
-      enum: ["application/pdf", "image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime"]
+      enum: ["application/pdf", "image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime", "application/vnd.android.package-archive", "application/octet-stream"]
     },
     pageCount: { type: Number, default: null, min: 1 },
     originalName: { type: String, required: true, maxlength: 120 }
   }
 }, { timestamps: true });
 
-const appReleaseSchema = new Schema({
-  versionCode: { type: Number, required: true, min: 1, unique: true },
-  versionName: { type: String, required: true, maxlength: 32 },
-  releaseNotes: { type: String, default: "", maxlength: 2000 },
+const appUpdateSchema = new Schema({
+  versionCode: { type: Number, required: true, unique: true, index: true },
+  versionName: { type: String, required: true },
+  releaseNotes: { type: String, default: "" },
   forceUpdate: { type: Boolean, default: false },
-  key: { type: String, required: true, unique: true },
-  length: { type: Number, required: true, min: 1 },
-  sha256: { type: String, required: true, match: /^[a-f0-9]{64}$/ },
-  uploadedAt: { type: Date, default: Date.now }
+  apkFileId: { type: Schema.Types.ObjectId, ref: "StoredFile", default: null },
+  apkUrl: { type: String, default: "" }
 }, { timestamps: true });
 
 export const Settings = mongoose.models.Settings || mongoose.model("Settings", settingsSchema);
@@ -121,4 +119,5 @@ export const Testimonial = mongoose.models.Testimonial || mongoose.model("Testim
 export const Message = mongoose.models.Message || mongoose.model("Message", messageSchema);
 export const Admin = mongoose.models.Admin || mongoose.model("Admin", adminSchema);
 export const StoredFile = mongoose.models.StoredFile || mongoose.model("StoredFile", storedFileSchema);
-export const AppRelease = mongoose.models.AppRelease || mongoose.model("AppRelease", appReleaseSchema);
+export const AppUpdate = mongoose.models.AppUpdate || mongoose.model("AppUpdate", appUpdateSchema);
+export const AppRelease = AppUpdate;

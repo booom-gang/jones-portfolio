@@ -1,10 +1,9 @@
 import { Router } from "express";
 import bcrypt from "bcrypt";
-import { createHash } from "node:crypto";
 import { body } from "express-validator";
 import mongoose from "mongoose";
 import multer from "multer";
-import { Admin, AppRelease, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
+import { Admin, AppUpdate, Message, Project, Service, Settings, StoredFile, Testimonial } from "../models.js";
 import { validateAdminLogin } from "../auth.js";
 import { requireAdmin, requireSameOrigin } from "../middleware.js";
 import {
@@ -17,13 +16,11 @@ import {
   markFilesAttached,
   releaseFileReservations,
   reserveFilesForAttachment,
-  saveBuffer,
-  saveAppRelease
+  saveBuffer
 } from "../storage.js";
 import { sendValidationErrors, validContactNumber, validHttpsLink, validVideoUrl, validateTextArray } from "../validation.js";
 import { HttpError } from "../errors.js";
 import { maxUploadBytes, prepareUpload, safeFileName } from "../uploads.js";
-import { isAndroidApk, maxAppApkBytes, parseAppReleaseFields } from "../app-updates.js";
 import { createInitialSettings } from "../defaults.js";
 
 const router = Router();
@@ -32,10 +29,6 @@ const videoMimeTypes = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: maxUploadBytes, files: 1 }
-});
-const appReleaseUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: maxAppApkBytes, files: 1, fields: 4 }
 });
 
 router.use(requireSameOrigin);
@@ -117,33 +110,6 @@ router.post(
 );
 
 router.use(requireAdmin);
-
-router.post("/app-updates", appReleaseUpload.single("apk"), async (req, res) => {
-  const release = parseAppReleaseFields(req.body);
-  if (!req.file || !req.file.originalname.toLowerCase().endsWith(".apk")) {
-    throw new HttpError(400, "Choose an APK file to publish.");
-  }
-  if (!isAndroidApk(req.file.buffer)) {
-    throw new HttpError(415, "The file is not a valid Android APK archive.");
-  }
-
-  const latest = await AppRelease.findOne().sort({ versionCode: -1 }).lean();
-  if (latest && release.versionCode <= latest.versionCode) {
-    throw new HttpError(409, `versionCode must be greater than the latest published version (${latest.versionCode}).`);
-  }
-
-  release.sha256 = createHash("sha256").update(req.file.buffer).digest("hex");
-  const saved = await saveAppRelease(req.file.buffer, release);
-  const publicApiUrl = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
-  return res.status(201).json({
-    versionCode: saved.versionCode,
-    versionName: saved.versionName,
-    releaseNotes: saved.releaseNotes,
-    forceUpdate: saved.forceUpdate,
-    apkUrl: `${publicApiUrl}/api/app-updates/${saved.versionCode}`,
-    sha256: saved.sha256
-  });
-});
 
 router.get("/settings", async (_req, res) => {
   const settings = await Settings.findOne({ key: "main" }).lean();
@@ -503,6 +469,62 @@ router.put("/password", async (req, res) => {
   admin.passwordHash = await bcrypt.hash(newPassword, 12);
   await admin.save();
   return res.json({ message: "Password updated. Sign in again with the new password." });
+});
+
+const apkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024, files: 1 }
+});
+
+router.post("/app-updates", apkUpload.single("apk"), async (req, res, next) => {
+  try {
+    const versionCode = Number(req.body.versionCode);
+    const versionName = String(req.body.versionName || "").trim();
+    const releaseNotes = String(req.body.releaseNotes || "").trim();
+    const forceUpdate = String(req.body.forceUpdate) === "true";
+
+    if (!versionCode || !versionName) {
+      return res.status(400).json({ error: "versionCode and versionName are required." });
+    }
+
+    let apkUrl = String(req.body.apkUrl || "").trim();
+    let fileRecord = null;
+
+    if (req.file) {
+      const { buffer, originalname } = req.file;
+      const key = `apks/app-${versionCode}-${Date.now()}.apk`;
+      await saveBuffer(key, buffer, "application/vnd.android.package-archive");
+      fileRecord = await StoredFile.create({
+        key,
+        filename: safeFileName(originalname || `app-v${versionName}.apk`),
+        length: buffer.length,
+        status: "attached",
+        uploadComplete: true,
+        metadata: {
+          kind: "apk",
+          mimeType: "application/vnd.android.package-archive",
+          originalName: originalname || `app-v${versionName}.apk`
+        }
+      });
+      apkUrl = `/api/files/${fileRecord._id}`;
+    }
+
+    const update = await AppUpdate.findOneAndUpdate(
+      { versionCode },
+      {
+        versionCode,
+        versionName,
+        releaseNotes,
+        forceUpdate,
+        ...(fileRecord ? { apkFileId: fileRecord._id, apkUrl } : (apkUrl ? { apkUrl } : {}))
+      },
+      { upsert: true, new: true }
+    );
+
+    return res.status(201).json({ update });
+  } catch (error) {
+    next(error);
+  }
 });
 
 export default router;
