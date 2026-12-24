@@ -71,8 +71,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -83,6 +85,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -1172,15 +1175,15 @@ private fun PublicHome(
         item(key = "contact") {
             Column(modifier = Modifier.fillMaxWidth().background(Color(0xFFE8EFEB)).padding(horizontal = 19.dp, vertical = 38.dp)) {
                 Text("Get in touch", color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(bottom = 20.dp))
-                ContactCard("Phone", phone, "Call", "☎", isConfigured(phone), {
+                ContactCard("Phone", phone, "Call", "phone", isConfigured(phone), {
                     onOpenLink("tel:${phone.filter { it.isDigit() || it == '+' }}")
                 })
                 Spacer(Modifier.height(12.dp))
-                ContactCard("WhatsApp", whatsapp, "Message", "◉", isConfigured(whatsapp), {
+                ContactCard("WhatsApp", whatsapp, "Message", "whatsapp", isConfigured(whatsapp), {
                     onOpenLink("https://wa.me/${whatsapp.filter(Char::isDigit)}")
                 })
                 Spacer(Modifier.height(12.dp))
-                ContactCard("Email", email, "Email", "✉", isConfigured(email), {
+                ContactCard("Email", email, "Email", "email", isConfigured(email), {
                     onOpenLink("mailto:$email")
                 })
             }
@@ -1295,6 +1298,37 @@ private fun ServiceGlyph(icon: String) {
 }
 
 @Composable
+private fun ToolBrandIcon(tool: String, imageLoader: ImageLoader) {
+    val key = tool.trim().lowercase()
+    val asset = toolIconAssets[key]
+    if (asset != null) {
+        AsyncImage(
+            model = "https://booom-gang.github.io/jones-portfolio/tool-icons/$asset",
+            imageLoader = imageLoader,
+            contentDescription = tool,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(24.dp)
+        )
+    } else {
+        val brandColor = toolFallbackColor(tool)
+        Surface(
+            color = brandColor.copy(alpha = 0.12f),
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.size(24.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    tool.trim().take(1).uppercase(),
+                    color = brandColor,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ToolIconGrid(tools: List<String>) {
     val context = LocalContext.current
     val imageLoader = remember(context) {
@@ -1303,36 +1337,102 @@ private fun ToolIconGrid(tools: List<String>) {
             .build()
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tools.chunked(4).forEach { row ->
+        tools.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { tool ->
-                    val asset = toolIconAssets[tool.trim().lowercase()]
                     Surface(
                         color = White,
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f).height(62.dp).border(1.dp, Line, RoundedCornerShape(6.dp))
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp).border(1.dp, Line, RoundedCornerShape(6.dp))
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (asset != null) {
-                                AsyncImage(
-                                    model = "https://booom-gang.github.io/jones-portfolio/tool-icons/$asset",
-                                    imageLoader = imageLoader,
-                                    contentDescription = tool,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            } else {
-                                Text(
-                                    tool.take(1),
-                                    color = toolFallbackColor(tool),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ToolBrandIcon(tool = tool, imageLoader = imageLoader)
+                            Text(
+                                text = tool,
+                                color = Ink,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                if (row.size < 2) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactIcon(kind: String) {
+    Surface(
+        color = Color(0xFFE3EFEA),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.size(42.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(22.dp)) {
+                val strokeWidth = size.minDimension * 0.085f
+                val strokeStyle = Stroke(width = strokeWidth)
+                when (kind.lowercase()) {
+                    "phone" -> {
+                        val path = Path().apply {
+                            moveTo(size.width * 0.22f, size.height * 0.28f)
+                            cubicTo(size.width * 0.22f, size.height * 0.18f, size.width * 0.32f, size.height * 0.14f, size.width * 0.42f, size.height * 0.14f)
+                            lineTo(size.width * 0.46f, size.height * 0.36f)
+                            lineTo(size.width * 0.36f, size.height * 0.46f)
+                            cubicTo(size.width * 0.44f, size.height * 0.60f, size.width * 0.58f, size.height * 0.74f, size.width * 0.72f, size.height * 0.82f)
+                            lineTo(size.width * 0.82f, size.height * 0.72f)
+                            lineTo(size.width * 1.04f, size.height * 0.76f)
+                            cubicTo(size.width * 1.04f, size.height * 0.90f, size.width * 0.88f, size.height * 0.96f, size.width * 0.78f, size.height * 0.96f)
+                            cubicTo(size.width * 0.42f, size.height * 0.96f, size.width * 0.14f, size.height * 0.68f, size.width * 0.14f, size.height * 0.32f)
+                            close()
+                        }
+                        drawPath(path, Teal, style = strokeStyle)
+                    }
+                    "whatsapp" -> {
+                        val center = Offset(size.width * 0.52f, size.height * 0.45f)
+                        val radius = size.width * 0.38f
+                        drawCircle(Teal, radius = radius, center = center, style = strokeStyle)
+                        val tail = Path().apply {
+                            moveTo(size.width * 0.28f, size.height * 0.72f)
+                            lineTo(size.width * 0.14f, size.height * 0.90f)
+                            lineTo(size.width * 0.38f, size.height * 0.82f)
+                        }
+                        drawPath(tail, Teal, style = strokeStyle)
+                        val phone = Path().apply {
+                            moveTo(size.width * 0.38f, size.height * 0.40f)
+                            cubicTo(size.width * 0.42f, size.height * 0.54f, size.width * 0.54f, size.height * 0.66f, size.width * 0.68f, size.height * 0.70f)
+                        }
+                        drawPath(phone, Teal, style = strokeStyle)
+                    }
+                    "email", "mail" -> {
+                        val left = size.width * 0.12f
+                        val right = size.width * 0.88f
+                        val top = size.height * 0.22f
+                        val bottom = size.height * 0.78f
+                        drawRoundRect(
+                            Teal,
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                            style = strokeStyle
+                        )
+                        val flap = Path().apply {
+                            moveTo(left, top)
+                            lineTo(size.width * 0.5f, size.height * 0.52f)
+                            lineTo(right, top)
+                        }
+                        drawPath(flap, Teal, style = strokeStyle)
+                    }
+                }
             }
         }
     }
@@ -1343,33 +1443,32 @@ private fun ContactCard(
     title: String,
     value: String,
     action: String,
-    glyph: String,
+    kind: String,
     available: Boolean,
     onClick: () -> Unit
 ) {
     CardBlock {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(color = Color(0xFFE3EFEA), shape = RoundedCornerShape(5.dp), modifier = Modifier.size(46.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(glyph, color = Teal, style = MaterialTheme.typography.titleLarge)
-                }
-            }
-            Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ContactIcon(kind)
+            Column {
                 Text(title, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                 Text(
                     if (available) value else "Contact details not set",
                     color = if (available) TealDark else Muted,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    textDecoration = if (available) TextDecoration.Underline else TextDecoration.None,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
-        }
-        Button(
-            onClick = onClick,
-            enabled = available,
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 46.dp),
-            shape = RoundedCornerShape(4.dp)
-        ) {
-            Text(action)
+            Button(
+                onClick = onClick,
+                enabled = available,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 46.dp),
+                shape = RoundedCornerShape(4.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = White)
+            ) {
+                Text("$action ↗", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
