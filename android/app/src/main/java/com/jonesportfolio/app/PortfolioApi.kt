@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.DataOutputStream
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,26 +36,77 @@ object PortfolioApi {
     ): JSONObject = withContext(Dispatchers.IO) { request(method, path, body, password) }
 
     suspend fun downloadFile(url: String): ByteArray = withContext(Dispatchers.IO) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val target = if (url.startsWith("http://") || url.startsWith("https://")) url
+        else "${BuildConfig.API_BASE_URL}${if (url.startsWith("/")) url else "/$url"}"
+        val connection = (URL(target).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Accept", "application/pdf")
+            setRequestProperty("Accept", "*/*")
         }
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
                 val response = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 val message = try {
-                    JSONObject(response).optString("error", "The project PDF could not be downloaded (HTTP $status).")
+                    JSONObject(response).optString("error", "The file could not be downloaded (HTTP $status).")
                 } catch (_: Exception) {
-                    "The project PDF could not be downloaded (HTTP $status)."
+                    "The file could not be downloaded (HTTP $status)."
                 }
                 throw IOException(message)
             }
             connection.inputStream.use { input ->
                 input.readBytes().takeIf { it.isNotEmpty() }
-                    ?: throw IOException("The project PDF is empty.")
+                    ?: throw IOException("The downloaded file is empty.")
             }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    suspend fun downloadFileWithProgress(
+        url: String,
+        file: File,
+        onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        val target = if (url.startsWith("http://") || url.startsWith("https://")) url
+        else "${BuildConfig.API_BASE_URL}${if (url.startsWith("/")) url else "/$url"}"
+        val connection = (URL(target).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("Accept", "*/*")
+        }
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val response = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val message = try {
+                    JSONObject(response).optString("error", "The update package could not be downloaded (HTTP $status).")
+                } catch (_: Exception) {
+                    "The update package could not be downloaded (HTTP $status)."
+                }
+                throw IOException(message)
+            }
+            val contentLength = connection.contentLengthLong.let { if (it <= 0) connection.contentLength.toLong() else it }
+            var totalRead = 0L
+            val buffer = ByteArray(32 * 1024)
+            file.outputStream().use { output ->
+                connection.inputStream.use { input ->
+                    var bytesRead: Int
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        output.write(buffer, 0, bytesRead)
+                        totalRead += bytesRead
+                        onProgress(totalRead, contentLength)
+                    }
+                }
+            }
+            if (file.length() == 0L) {
+                throw IOException("Downloaded package file is empty.")
+            }
+            file
+        } catch (error: Exception) {
+            file.delete()
+            throw error
         } finally {
             connection.disconnect()
         }

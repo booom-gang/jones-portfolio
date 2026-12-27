@@ -6,8 +6,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -240,13 +242,50 @@ private fun PortfolioApp() {
     var pendingUpload by remember { mutableStateOf<UploadTarget?>(null) }
     var loginPassword by remember { mutableStateOf("") }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var showUpdateScreen by remember { mutableStateOf(false) }
     var downloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var bytesDownloaded by remember { mutableStateOf(0L) }
+    var totalBytes by remember { mutableStateOf(0L) }
+    var updateError by remember { mutableStateOf("") }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+
+    fun startUpdateDownload(update: AppUpdateInfo) {
+        scope.launch {
+            downloadingUpdate = true
+            updateError = ""
+            updateProgress = 0f
+            bytesDownloaded = 0L
+            totalBytes = 0L
+            downloadedApkFile = null
+            try {
+                val apkFile = File(context.cacheDir, "JonesPortfolio-v${update.versionName}.apk")
+                if (apkFile.exists()) apkFile.delete()
+                PortfolioApi.downloadFileWithProgress(update.apkUrl, apkFile) { downloaded, total ->
+                    bytesDownloaded = downloaded
+                    totalBytes = total
+                    updateProgress = if (total > 0) downloaded.toFloat() / total.toFloat() else 0f
+                }
+                downloadedApkFile = apkFile
+                downloadingUpdate = false
+                try {
+                    installApk(context, apkFile)
+                } catch (installError: Exception) {
+                    updateError = installError.message ?: "Could not launch package installer."
+                }
+            } catch (error: Exception) {
+                downloadingUpdate = false
+                updateError = error.message ?: "Failed to download update package."
+            }
+        }
+    }
 
     fun checkUpdate(currentContent: JSONObject? = content) {
         scope.launch {
             val update = PortfolioApi.checkAppUpdate()
             if (update != null) {
                 availableUpdate = update
+                if (update.forceUpdate) showUpdateScreen = true
             } else {
                 val settingsUpdate = currentContent?.optJSONObject("appUpdate")
                     ?: currentContent?.optJSONObject("settings")?.optJSONObject("appUpdate")
@@ -254,13 +293,15 @@ private fun PortfolioApp() {
                     val remoteCode = settingsUpdate.optInt("versionCode", 0)
                     val remoteName = settingsUpdate.optString("versionName", "")
                     if (remoteCode > BuildConfig.VERSION_CODE || (remoteName.isNotBlank() && remoteName != BuildConfig.VERSION_NAME && remoteCode >= BuildConfig.VERSION_CODE)) {
-                        availableUpdate = AppUpdateInfo(
+                        val parsed = AppUpdateInfo(
                             versionCode = remoteCode,
                             versionName = remoteName.ifBlank { "1.0.0" },
                             apkUrl = settingsUpdate.optString("apkUrl", ""),
                             releaseNotes = settingsUpdate.optString("releaseNotes", "A new update is available."),
                             forceUpdate = settingsUpdate.optBoolean("forceUpdate", false)
                         )
+                        availableUpdate = parsed
+                        if (parsed.forceUpdate) showUpdateScreen = true
                     }
                 }
             }
@@ -536,6 +577,23 @@ private fun PortfolioApp() {
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f)
                         )
+                        availableUpdate?.let { update ->
+                            Surface(
+                                color = Teal,
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .clickable { showUpdateScreen = true }
+                            ) {
+                                Text(
+                                    "Update v${update.versionName}",
+                                    color = White,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                         Box {
                             Box(
                                 modifier = Modifier
@@ -611,7 +669,28 @@ private fun PortfolioApp() {
             if (busy) {
                 LinearBusyIndicator()
             }
-            if (loading && content == null) {
+            if (showUpdateScreen && availableUpdate != null) {
+                UpdatePage(
+                    update = availableUpdate!!,
+                    downloading = downloadingUpdate,
+                    progress = updateProgress,
+                    bytesDownloaded = bytesDownloaded,
+                    totalBytes = totalBytes,
+                    error = updateError,
+                    onStartDownload = { startUpdateDownload(availableUpdate!!) },
+                    onDismiss = { showUpdateScreen = false },
+                    onInstallLocalFile = {
+                        downloadedApkFile?.let { apkFile ->
+                            try {
+                                installApk(context, apkFile)
+                            } catch (err: Exception) {
+                                updateError = err.message ?: "Failed to launch package installer."
+                            }
+                        }
+                    },
+                    hasDownloadedFile = downloadedApkFile != null && downloadedApkFile!!.exists() && downloadedApkFile!!.length() > 0L
+                )
+            } else if (loading && content == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -937,62 +1016,231 @@ private fun PortfolioApp() {
         )
     }
 
-    availableUpdate?.let { update ->
-        AlertDialog(
-            onDismissRequest = { if (!update.forceUpdate) availableUpdate = null },
-            title = { Text("Update Available (v${update.versionName})") },
-            text = {
-                Column {
+    if (availableUpdate != null && !showUpdateScreen && !downloadingUpdate) {
+        availableUpdate?.let { update ->
+            AlertDialog(
+                onDismissRequest = { if (!update.forceUpdate) availableUpdate = null },
+                title = { Text("Update Available (v${update.versionName})") },
+                text = {
                     Text(
-                        update.releaseNotes.ifBlank { "A new version of Jones Portfolio is available. Update now to get the latest improvements." },
+                        update.releaseNotes.ifBlank { "A new version of Jones Portfolio is available. Update now to get the latest features." },
                         color = Ink,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (downloadingUpdate) {
-                        Spacer(Modifier.height(12.dp))
-                        androidx.compose.material3.LinearProgressIndicator(color = Teal, modifier = Modifier.fillMaxWidth())
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showUpdateScreen = true
+                            startUpdateDownload(update)
+                        }
+                    ) {
+                        Text("Update Now")
+                    }
+                },
+                dismissButton = if (!update.forceUpdate) {
+                    {
+                        TextButton(onClick = { availableUpdate = null }) {
+                            Text("Later")
+                        }
+                    }
+                } else null
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdatePage(
+    update: AppUpdateInfo,
+    downloading: Boolean,
+    progress: Float,
+    bytesDownloaded: Long,
+    totalBytes: Long,
+    error: String,
+    onStartDownload: () -> Unit,
+    onDismiss: () -> Unit,
+    onInstallLocalFile: () -> Unit,
+    hasDownloadedFile: Boolean
+) {
+    val formatMb = { bytes: Long -> String.format(java.util.Locale.US, "%.1f MB", bytes.toDouble() / (1024 * 1024)) }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(Wash),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+                .background(White, RoundedCornerShape(12.dp))
+                .border(1.dp, Line, RoundedCornerShape(12.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                color = Teal,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(64.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("J", color = White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "UPDATE AVAILABLE",
+                    color = TealDark,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Jones Portfolio v${update.versionName}",
+                    color = Ink,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    "Current version: v${BuildConfig.VERSION_NAME}",
+                    color = Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+
+            Surface(
+                color = Wash,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        "WHAT'S NEW IN V${update.versionName}",
+                        color = Ink,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        update.releaseNotes.ifBlank { "New features, performance enhancements, and bug fixes." },
+                        color = Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+
+            if (downloading || progress > 0f || hasDownloadedFile || error.isNotBlank()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            "Downloading update APK...",
+                            when {
+                                error.isNotBlank() -> "Download Failed"
+                                hasDownloadedFile -> "Ready to Install"
+                                downloading -> "Downloading Update..."
+                                else -> "Update Ready"
+                            },
+                            color = if (error.isNotBlank()) Danger else Ink,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (downloading && totalBytes > 0) {
+                            Text(
+                                "${(progress * 100).toInt()}%",
+                                color = TealDark,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+
+                    if (downloading) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                            color = Teal,
+                            trackColor = Line
+                        )
+                        if (totalBytes > 0) {
+                            Text(
+                                "${formatMb(bytesDownloaded)} / ${formatMb(totalBytes)}",
+                                color = Muted,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.align(Alignment.End)
+                            )
+                        }
+                    } else if (hasDownloadedFile) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { 1f },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                            color = Success,
+                            trackColor = Line
+                        )
+                    }
+
+                    if (error.isNotBlank()) {
+                        Text(
+                            error,
+                            color = Danger,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !downloadingUpdate && update.apkUrl.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            downloadingUpdate = true
-                            try {
-                                val bytes = PortfolioApi.downloadFile(update.apkUrl)
-                                val apkFile = withContext(Dispatchers.IO) {
-                                    File(context.cacheDir, "update-v${update.versionName}.apk").apply {
-                                        writeBytes(bytes)
-                                    }
-                                }
-                                installApk(context, apkFile)
-                            } catch (error: Exception) {
-                                notice = error.message ?: "Failed to download update APK."
-                            } finally {
-                                downloadingUpdate = false
-                            }
-                        }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (hasDownloadedFile) {
+                    Button(
+                        onClick = onInstallLocalFile,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Success, contentColor = White)
+                    ) {
+                        Text("Install Update Now", fontWeight = FontWeight.Bold)
                     }
-                ) {
-                    Text(if (downloadingUpdate) "Downloading..." else "Update Now")
-                }
-            },
-            dismissButton = if (!update.forceUpdate) {
-                {
-                    TextButton(enabled = !downloadingUpdate, onClick = { availableUpdate = null }) {
-                        Text("Later")
+                } else {
+                    Button(
+                        onClick = onStartDownload,
+                        enabled = !downloading && update.apkUrl.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = White)
+                    ) {
+                        Text(
+                            when {
+                                downloading -> "Downloading (${(progress * 100).toInt()}%)..."
+                                error.isNotBlank() -> "Retry Download"
+                                else -> "Download & Install Update"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
-            } else null
-        )
+
+                if (!update.forceUpdate && !downloading) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("Not Now")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2362,6 +2610,23 @@ private fun openLink(context: Context, url: String, onError: (String) -> Unit) {
 }
 
 private fun installApk(context: Context, apkFile: File) {
+    if (!apkFile.exists() || apkFile.length() == 0L) {
+        throw IOException("The downloaded update package is empty or missing.")
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            throw IOException("Please allow 'Install unknown apps' for Jones Portfolio in Settings, then tap Install.")
+        }
+    }
+
     try {
         val uri = androidx.core.content.FileProvider.getUriForFile(
             context,
