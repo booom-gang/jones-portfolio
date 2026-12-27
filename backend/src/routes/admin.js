@@ -488,25 +488,19 @@ router.post("/app-updates", requireAdmin, apkUpload.single("apk"), async (req, r
     }
 
     let apkUrl = String(req.body.apkUrl || "").trim();
-    let fileRecord = null;
+    let apkFileId = null;
 
     if (req.file) {
       const { buffer, originalname } = req.file;
-      const key = `apks/app-${versionCode}-${Date.now()}.apk`;
-      await saveBuffer(key, buffer, "application/vnd.android.package-archive");
-      fileRecord = await StoredFile.create({
-        key,
-        filename: safeFileName(originalname || `app-v${versionName}.apk`),
-        length: buffer.length,
-        status: "attached",
-        uploadComplete: true,
-        metadata: {
-          kind: "apk",
-          mimeType: "application/vnd.android.package-archive",
-          originalName: originalname || `app-v${versionName}.apk`
-        }
-      });
-      apkUrl = `/api/files/${fileRecord._id}`;
+      const filename = safeFileName(originalname || `app-v${versionName}`) + ".apk";
+      const metadata = {
+        kind: "apk",
+        mimeType: "application/vnd.android.package-archive",
+        originalName: safeFileName(originalname || `app-v${versionName}.apk`)
+      };
+      apkFileId = await saveBuffer(buffer, filename, metadata);
+      await StoredFile.findByIdAndUpdate(apkFileId, { status: "attached" });
+      apkUrl = `/api/files/${apkFileId}`;
     }
 
     const update = await AppUpdate.findOneAndUpdate(
@@ -516,7 +510,7 @@ router.post("/app-updates", requireAdmin, apkUpload.single("apk"), async (req, r
         versionName,
         releaseNotes,
         forceUpdate,
-        ...(fileRecord ? { apkFileId: fileRecord._id, apkUrl } : (apkUrl ? { apkUrl } : {}))
+        ...(apkFileId ? { apkFileId, apkUrl } : (apkUrl ? { apkUrl } : {}))
       },
       { upsert: true, new: true }
     );
