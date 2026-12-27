@@ -14,49 +14,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  detect-changes:
-    runs-on: ubuntu-latest
-    outputs:
-      backend: ${{ steps.changes.outputs.backend }}
-      android: ${{ steps.changes.outputs.android }}
-    steps:
-      - name: Check out repository history
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Identify changed components
-        id: changes
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-          PUSH_SHA: ${{ github.sha }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [[ "$BEFORE_SHA" =~ ^0+$ ]] || [ -z "$BEFORE_SHA" ]; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"
-            echo "android=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          changed_files="$(git diff --name-only "$BEFORE_SHA" "$PUSH_SHA")"
-          backend=false
-          android=false
-          while IFS= read -r path; do
-            case "$path" in
-              backend/*|package.json|package-lock.json|render.yaml)
-                backend=true
-                ;;
-            esac
-            case "$path" in
-              android/*|.github/workflows/*)
-                android=true
-                ;;
-            esac
-          done <<< "$changed_files"
-
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
-
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -80,9 +37,7 @@ jobs:
 
   deploy-render:
     needs:
-      - detect-changes
       - verify
-    if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -116,12 +71,10 @@ jobs:
 
   publish-android:
     needs:
-      - detect-changes
       - verify
       - deploy-render
     if: >-
       always() &&
-      needs.detect-changes.outputs.android == 'true' &&
       needs.verify.result == 'success' &&
       (needs.deploy-render.result == 'success' || needs.deploy-render.result == 'skipped')
     runs-on: ubuntu-latest
