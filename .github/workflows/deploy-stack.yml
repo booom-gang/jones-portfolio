@@ -106,11 +106,31 @@ jobs:
           printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           chmod 600 "$HOME/.android/debug.keystore"
 
-      - name: Build debug APK
-        working-directory: android
-        run: bash ./gradlew --no-daemon :app:assembleDebug
+      - name: Auto-bump version and build debug APK
+        env:
+          API_URL: https://executive-va-portfolio.onrender.com
+        run: |
+          published="$(curl --silent "$API_URL/api/app-version" || true)"
+          published_code="$(printf '%s' "$published" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("versionCode",0))' 2>/dev/null || echo 0)"
+          
+          local_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' android/app/build.gradle.kts | head -n 1)"
+          local_code="${local_code:-1}"
 
-      - name: Verify version bump and publish APK
+          max_code=$published_code
+          if [ "$local_code" -gt "$max_code" ]; then
+            max_code=$local_code
+          fi
+          next_code=$((max_code + 1))
+          next_name="1.${next_code}.0"
+
+          echo "Auto-bumping versionCode to $next_code and versionName to $next_name..."
+          sed -i -E "s/versionCode = [0-9]+/versionCode = $next_code/" android/app/build.gradle.kts
+          sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"$next_name\"/" android/app/build.gradle.kts
+
+          cd android
+          bash ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Publish APK update to server
         env:
           BEFORE_SHA: ${{ github.event.before }}
           API_URL: https://executive-va-portfolio.onrender.com
@@ -124,23 +144,6 @@ jobs:
 
           current_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' android/app/build.gradle.kts | head -n 1)"
           current_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' android/app/build.gradle.kts | head -n 1)"
-          previous_file="$(git show "$BEFORE_SHA:android/app/build.gradle.kts" 2>/dev/null || true)"
-          previous_code="$(printf '%s\n' "$previous_file" | sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' | head -n 1)"
-          previous_name="$(printf '%s\n' "$previous_file" | sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' | head -n 1)"
-          previous_code="${previous_code:-1}"
-          previous_name="${previous_name:-1.0.0}"
-
-          if [ -z "$current_code" ] || [ -z "$current_name" ]; then
-            echo "::error::Could not read versionCode/versionName from android/app/build.gradle.kts."
-            exit 1
-          fi
-
-          published="$(curl --fail --silent "$API_URL/api/app-version" || true)"
-          published_code="$(printf '%s' "$published" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("versionCode",0))' 2>/dev/null || echo 0)"
-          if [ "$published_code" -gt 0 ] && [ "$current_code" -le "$published_code" ]; then
-            echo "::error::versionCode $current_code must exceed the latest published server versionCode $published_code."
-            exit 1
-          fi
 
           release_notes="$(git log -1 --format=%B "$GITHUB_SHA" | python3 -c 'import sys; print(sys.stdin.read()[:2000], end="")')"
           curl --fail --silent --show-error \
