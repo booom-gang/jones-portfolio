@@ -72,6 +72,8 @@ If the currently installed app was signed with a release key rather than the And
 
 The server stores published APKs in the configured private R2 bucket and exposes the latest release through `/api/app-version`. Each release APK is served from `/api/app-updates/:versionCode`; Render's temporary filesystem is not used. APK uploads are limited to 100 MB and must be valid APK ZIP archives containing an Android manifest and DEX file. The app checks for updates on launch and refresh, then lets the user download and open the Android package installer. Android still requires the user to confirm installation; apps cannot silently install themselves.
 
+The deploy workflow also publishes `app-debug.apk` as an asset on the latest GitHub Android release. The website footer links directly to `https://github.com/booom-gang/jones-portfolio/releases/latest/download/app-debug.apk`.
+
 The Render Blueprint sets `PUBLIC_API_URL` to the current service URL. Update it if the API's public domain changes.
 
 ## GitHub Pages frontend with Render API

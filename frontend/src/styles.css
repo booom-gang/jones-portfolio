@@ -164,6 +164,32 @@ h3 { font-size: 1.15rem; margin-bottom: .4em; }
 .footer-inner { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding-top: 26px; padding-bottom: 26px; font-size: .9rem; }
 .footer-inner div { display: flex; flex-wrap: wrap; gap: 18px; }
 .footer-inner a { color: #fff; }
+.footer-apk-update {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 0 0 auto;
+  min-width: 190px;
+  padding: 11px 14px;
+  border: 1px solid #a9c5b9;
+  border-radius: 8px;
+  background: #264139;
+  text-decoration: none;
+  line-height: 1.25;
+}
+.footer-apk-update span {
+  color: #bfe8d7;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.footer-apk-update:hover {
+  background: #315348;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
 .footer-admin { display: flex; justify-content: flex-end; padding-top: 0; padding-bottom: 22px; }
 .footer-admin-button, .footer-admin-controls button { border: 0; padding: 5px 8px; color: #c4d2cc; background: transparent; font-size: .78rem; cursor: pointer; }
 .footer-admin-button { opacity: .8; }

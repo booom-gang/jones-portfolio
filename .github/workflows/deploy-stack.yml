@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: portfolio-stack-main
@@ -155,3 +155,21 @@ jobs:
             --form-string "forceUpdate=false" \
             --form "apk=@$APK_PATH;type=application/vnd.android.package-archive" \
             "$API_URL/api/admin/app-updates"
+
+      - name: Publish APK as a GitHub Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          current_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' android/app/build.gradle.kts | head -n 1)"
+          current_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' android/app/build.gradle.kts | head -n 1)"
+          tag="android-v${current_name}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$APK_PATH" --clobber
+          else
+            gh release create "$tag" "$APK_PATH" \
+              --title "Jones Portfolio $current_name" \
+              --notes "Latest Android build for Jones Portfolio." \
+              --latest
+          fi

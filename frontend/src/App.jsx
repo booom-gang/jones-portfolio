@@ -989,7 +989,23 @@ function SiteFooter({ settings, editing, admin, onAdminClick, onToggleEdit, onLo
     <footer className="site-footer">
       <div className="section-wrap footer-inner">
         <span>© {year} <EditableText enabled={editing} label="name" onEdit={() => onEditSetting("name", "Name")}>{settings.name}</EditableText></span>
-        {!minimal && <div><a href={mailto}>Email</a><Link to="/projects">Projects</Link><Link to="/#contact">Contact</Link></div>}
+        {!minimal && (
+          <div className="footer-links">
+            <a href={mailto}>Email</a>
+            <Link to="/projects">Projects</Link>
+            <Link to="/#contact">Contact</Link>
+          </div>
+        )}
+        <a
+          className="footer-apk-update"
+          href="https://github.com/booom-gang/jones-portfolio/releases/latest/download/app-debug.apk"
+          download
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>Big update available</span>
+          Download latest APK
+        </a>
       </div>
       <div className="footer-admin section-wrap">
         {!admin
