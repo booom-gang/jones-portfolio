@@ -1620,68 +1620,32 @@ private fun ToolIconGrid(tools: List<String>) {
 
 @Composable
 private fun ContactIcon(kind: String) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .components { add(SvgDecoder.Factory()) }
+            .build()
+    }
+    val asset = when (kind.lowercase()) {
+        "phone", "call" -> "phone.svg"
+        "whatsapp" -> "whatsapp.svg"
+        "email", "mail" -> "email.svg"
+        else -> "phone.svg"
+    }
+
     Surface(
         color = Color(0xFFE3EFEA),
         shape = RoundedCornerShape(6.dp),
         modifier = Modifier.size(42.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(22.dp)) {
-                val strokeWidth = size.minDimension * 0.085f
-                val strokeStyle = Stroke(width = strokeWidth)
-                when (kind.lowercase()) {
-                    "phone" -> {
-                        val path = Path().apply {
-                            moveTo(size.width * 0.22f, size.height * 0.28f)
-                            cubicTo(size.width * 0.22f, size.height * 0.18f, size.width * 0.32f, size.height * 0.14f, size.width * 0.42f, size.height * 0.14f)
-                            lineTo(size.width * 0.46f, size.height * 0.36f)
-                            lineTo(size.width * 0.36f, size.height * 0.46f)
-                            cubicTo(size.width * 0.44f, size.height * 0.60f, size.width * 0.58f, size.height * 0.74f, size.width * 0.72f, size.height * 0.82f)
-                            lineTo(size.width * 0.82f, size.height * 0.72f)
-                            lineTo(size.width * 1.04f, size.height * 0.76f)
-                            cubicTo(size.width * 1.04f, size.height * 0.90f, size.width * 0.88f, size.height * 0.96f, size.width * 0.78f, size.height * 0.96f)
-                            cubicTo(size.width * 0.42f, size.height * 0.96f, size.width * 0.14f, size.height * 0.68f, size.width * 0.14f, size.height * 0.32f)
-                            close()
-                        }
-                        drawPath(path, Teal, style = strokeStyle)
-                    }
-                    "whatsapp" -> {
-                        val center = Offset(size.width * 0.52f, size.height * 0.45f)
-                        val radius = size.width * 0.38f
-                        drawCircle(Teal, radius = radius, center = center, style = strokeStyle)
-                        val tail = Path().apply {
-                            moveTo(size.width * 0.28f, size.height * 0.72f)
-                            lineTo(size.width * 0.14f, size.height * 0.90f)
-                            lineTo(size.width * 0.38f, size.height * 0.82f)
-                        }
-                        drawPath(tail, Teal, style = strokeStyle)
-                        val phone = Path().apply {
-                            moveTo(size.width * 0.38f, size.height * 0.40f)
-                            cubicTo(size.width * 0.42f, size.height * 0.54f, size.width * 0.54f, size.height * 0.66f, size.width * 0.68f, size.height * 0.70f)
-                        }
-                        drawPath(phone, Teal, style = strokeStyle)
-                    }
-                    "email", "mail" -> {
-                        val left = size.width * 0.12f
-                        val right = size.width * 0.88f
-                        val top = size.height * 0.22f
-                        val bottom = size.height * 0.78f
-                        drawRoundRect(
-                            Teal,
-                            topLeft = Offset(left, top),
-                            size = Size(right - left, bottom - top),
-                            cornerRadius = CornerRadius(2.dp.toPx()),
-                            style = strokeStyle
-                        )
-                        val flap = Path().apply {
-                            moveTo(left, top)
-                            lineTo(size.width * 0.5f, size.height * 0.52f)
-                            lineTo(right, top)
-                        }
-                        drawPath(flap, Teal, style = strokeStyle)
-                    }
-                }
-            }
+            AsyncImage(
+                model = "https://booom-gang.github.io/jones-portfolio/tool-icons/$asset",
+                imageLoader = imageLoader,
+                contentDescription = kind,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
@@ -1834,6 +1798,8 @@ private fun renderPdfPage(file: File, pageIndex: Int): RenderedPdfPage {
 }
 
 private val toolIconAssets = mapOf(
+    "google workspace" to "google.svg",
+    "google" to "google.svg",
     "microsoft" to "microsoft.svg",
     "microsoft excel" to "microsoft-excel.svg",
     "excel" to "microsoft-excel.svg",
@@ -1852,17 +1818,27 @@ private val toolIconAssets = mapOf(
     "trello" to "trello.svg",
     "slack" to "slack.svg",
     "zoom" to "zoom.svg",
+    "calendly" to "calendly.svg",
+    "canva" to "canva.svg",
     "asana" to "asana.svg",
     "chatgpt" to "openai.svg",
     "openai" to "openai.svg",
     "loom" to "loom.svg",
-    "whatsapp" to "whatsapp.svg"
+    "whatsapp" to "whatsapp.svg",
+    "phone" to "phone.svg",
+    "email" to "email.svg"
 )
 
 private fun toolFallbackColor(tool: String): Color = when (tool.trim().lowercase()) {
-    "google workspace" -> Color(0xFF4285F4)
+    "google workspace", "google" -> Color(0xFF4285F4)
     "calendly" -> Color(0xFF006BFF)
     "canva" -> Color(0xFF00C4CC)
+    "slack" -> Color(0xFF611F69)
+    "zoom" -> Color(0xFF2D8CFF)
+    "notion" -> Color(0xFF000000)
+    "asana" -> Color(0xFFF06A6A)
+    "trello" -> Color(0xFF0052CC)
+    "loom" -> Color(0xFF625DF5)
     else -> Teal
 }
 
