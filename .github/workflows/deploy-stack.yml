@@ -161,11 +161,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
         run: |
-          current_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' android/app/build.gradle.kts | head -n 1)"
           current_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' android/app/build.gradle.kts | head -n 1)"
           tag="android-v${current_name}"
 
-          if gh release view "$tag" >/dev/null 2>&1; then
+          release_exists=false
+          for attempt in $(seq 1 5); do
+            if release_error="$(gh release view "$tag" --json tagName 2>&1)"; then
+              release_exists=true
+              break
+            fi
+            if printf '%s' "$release_error" | grep -Eiq 'HTTP 404|release not found'; then
+              break
+            fi
+            echo "GitHub release lookup failed (attempt $attempt/5): $release_error" >&2
+            if [ "$attempt" -eq 5 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+
+          if [ "$release_exists" = true ]; then
             gh release upload "$tag" "$APK_PATH" --clobber
           else
             gh release create "$tag" "$APK_PATH" \

@@ -985,36 +985,59 @@ function ProjectsPage({
 function SiteFooter({ settings, editing, admin, onAdminClick, onToggleEdit, onLogout, onEditSeo, onEditSetting, minimal = false }) {
   const year = new Date().getFullYear();
   const mailto = emailHref(settings.email) || "#contact";
+  const initials = (settings.name || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "KJ";
   return (
     <footer className="site-footer">
-      <div className="section-wrap footer-inner">
-        <span>© {year} <EditableText enabled={editing} label="name" onEdit={() => onEditSetting("name", "Name")}>{settings.name}</EditableText></span>
+      <div className={`footer-main${minimal ? " footer-main-minimal" : ""}`}>
+        <div className="footer-brand">
+          <div className="footer-brand-heading">
+            <span className="footer-monogram" aria-hidden="true">{initials}</span>
+            <h2><EditableText enabled={editing} label="name" onEdit={() => onEditSetting("name", "Name")}>{settings.name}</EditableText></h2>
+          </div>
+          {!minimal && <p>Thanks for stopping by. Explore my projects or get in touch.</p>}
+        </div>
         {!minimal && (
-          <div className="footer-links">
-            <a href={mailto}>Email</a>
+          <nav className="footer-nav" aria-label="Explore">
+            <h2>Explore</h2>
             <Link to="/projects">Projects</Link>
             <Link to="/#contact">Contact</Link>
-          </div>
+            <a href={mailto}>Email</a>
+          </nav>
         )}
-        <a
-          className="footer-apk-update"
-          href="https://github.com/booom-gang/jones-portfolio/releases/latest/download/app-debug.apk"
-          download
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>Big update available</span>
-          Download latest APK
-        </a>
+        <section className="footer-download" aria-labelledby="footer-download-title">
+          <h2 id="footer-download-title">Download the mobile app</h2>
+          <p>Available for Android.</p>
+          <a
+            className="footer-apk-update"
+            href="https://github.com/booom-gang/jones-portfolio/releases/latest/download/app-debug.apk"
+            download
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 19h14" />
+            </svg>
+            <span>Download APK</span>
+          </a>
+        </section>
       </div>
-      <div className="footer-admin section-wrap">
-        {!admin
-          ? <button className="footer-admin-button" type="button" onClick={onAdminClick}>Admin</button>
-          : <div className="footer-admin-controls">
-            <button type="button" onClick={onToggleEdit}>{editing ? "Done editing" : "Edit site"}</button>
-            {editing && <button type="button" onClick={onEditSeo}>SEO</button>}
-            <button type="button" onClick={onLogout}>Sign out</button>
-          </div>}
+      <div className="footer-bottom">
+        <div className="footer-bottom-inner">
+          <span>© {year} {settings.name}. All rights reserved.</span>
+          {!admin
+            ? <button className="footer-admin-button" type="button" onClick={onAdminClick}>Admin</button>
+            : <div className="footer-admin-controls">
+              <button type="button" onClick={onToggleEdit}>{editing ? "Done editing" : "Edit site"}</button>
+              {editing && <button type="button" onClick={onEditSeo}>SEO</button>}
+              <button type="button" onClick={onLogout}>Sign out</button>
+            </div>}
+        </div>
       </div>
     </footer>
   );
