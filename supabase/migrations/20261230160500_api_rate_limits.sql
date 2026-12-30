@@ -1,0 +1,44 @@
+create table public.api_rate_limits (
+  bucket text not null,
+  key_hash text not null,
+  window_started_at timestamptz not null default now(),
+  request_count integer not null check (request_count > 0),
+  primary key (bucket, key_hash)
+);
+
+alter table public.api_rate_limits enable row level security;
+revoke all on public.api_rate_limits from anon, authenticated;
+grant all on public.api_rate_limits to service_role;
+
+create function public.consume_api_rate_limit(
+  p_bucket text,
+  p_key_hash text,
+  p_max_requests integer,
+  p_window_seconds integer
+) returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  current_count integer;
+begin
+  insert into public.api_rate_limits (bucket, key_hash, window_started_at, request_count)
+  values (p_bucket, p_key_hash, now(), 1)
+  on conflict (bucket, key_hash) do update
+  set window_started_at = case
+        when api_rate_limits.window_started_at <= now() - make_interval(secs => p_window_seconds) then now()
+        else api_rate_limits.window_started_at
+      end,
+      request_count = case
+        when api_rate_limits.window_started_at <= now() - make_interval(secs => p_window_seconds) then 1
+        else api_rate_limits.request_count + 1
+      end
+  returning request_count into current_count;
+
+  return current_count <= p_max_requests;
+end;
+$$;
+
+revoke all on function public.consume_api_rate_limit(text, text, integer, integer) from public, anon, authenticated;
+grant execute on function public.consume_api_rate_limit(text, text, integer, integer) to service_role;

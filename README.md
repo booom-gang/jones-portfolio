@@ -46,6 +46,37 @@ If Vite reports `http proxy error: /api/content` with `ECONNREFUSED`, Express is
 
 Render's free service may sleep when idle. Browser caching and stale responses help the public page remain responsive while Render wakes. The stack workflow triggers a Render deploy hook for backend changes and waits for the pushed commit to become healthy before publishing an Android update.
 
+## Staged Supabase migration
+
+The Supabase API is an alternative backend; GitHub Pages remains the website host, and Cloudflare R2 remains the storage for large videos and APKs. Keep Render running during the migration. The initial schema (`supabase/migrations/20261230130000_initial_schema.sql`) was applied manually; apply `supabase/migrations/20261230160500_api_rate_limits.sql` once in the Supabase SQL Editor before deploying the Edge Function. The API's login and contact endpoints need that migration.
+
+Before importing data, add these values to the local, untracked `backend/.env`: `MONGODB_URI`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, and `SUPABASE_URL`. Also add `SUPABASE_SECRET_KEY` from Supabase **Project Settings → API Keys → Secret keys**. This key is only for the local import script; never put it in frontend variables, Android builds, GitHub, or source control. On older projects, `SUPABASE_SERVICE_ROLE_KEY` is accepted as a fallback. From the repository root, run a dry run and inspect the counts:
+
+```powershell
+npm run migrate:supabase --workspace backend
+```
+
+Only after reviewing the counts and confirming the SQL migration is applied, import the data:
+
+```powershell
+npm run migrate:supabase --workspace backend -- --apply
+```
+
+The import leaves MongoDB and R2 unchanged. Small PDFs/images are copied to the private Supabase bucket; large files, videos, and APKs continue using R2.
+
+In Supabase **Project Settings → Edge Functions → Secrets**, configure `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET` for the function. To keep contact email alerts, also configure `RESEND_API_KEY`, `CONTACT_FROM`, and `CONTACT_TO`; without them, submissions are stored in Supabase but do not send an email alert.
+
+In Supabase, create a personal access token at **Account → Access Tokens**. In the GitHub repository, open **Settings → Secrets and variables → Actions → Secrets** and add it as `SUPABASE_ACCESS_TOKEN`. Do not share that token. In the **Variables** tab, add:
+
+- `SUPABASE_API_DEPLOY_ENABLED` = `true`
+- `SUPABASE_PUBLISHABLE_KEY` = the project's publishable key
+
+Do not add `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` to GitHub variables. Supabase supplies the function's server key at runtime; the GitHub token above only lets Actions deploy the function.
+
+Keep `PORTFOLIO_API_BASE_URL` unset (or on Render) while deploying and smoke-testing the Supabase function; that prevents the public site and Android builds from switching early. Push the function changes to `main` to deploy it through GitHub Actions. The workflow continues deploying Render during this stage. Test `https://daezzckilpluusbyjzbc.supabase.co/functions/v1/api/health` and `https://daezzckilpluusbyjzbc.supabase.co/functions/v1/api/content`, then verify admin edits, file uploads, and Android update checks. After the import and those checks succeed, set `PORTFOLIO_API_BASE_URL` to `https://daezzckilpluusbyjzbc.supabase.co/functions/v1` and push to `main` to rebuild GitHub Pages and the Android app. The publishable key is public; do not use the service-role key in this variable.
+
+If Supabase is unavailable before making edits there, restore `PORTFOLIO_API_BASE_URL` to `https://executive-va-portfolio.onrender.com` (or remove it) and redeploy the site. Edits made after cutover are not automatically copied back to MongoDB, so keep Render available and arrange a reverse data sync before rolling back after accepting Supabase-side changes.
+
 ## Android app updates
 
 The Render API stores published APKs in the configured private R2 bucket and exposes the latest release through `/api/app-version`. Each release APK is served from `/api/app-updates/:versionCode`; the API streams it from R2, so Render's temporary filesystem is not used. APK uploads are limited to 100 MB and must be valid APK ZIP archives containing an Android manifest and DEX file.

@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "migrate:supabase": "node scripts/migrate-to-supabase.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1187.0",

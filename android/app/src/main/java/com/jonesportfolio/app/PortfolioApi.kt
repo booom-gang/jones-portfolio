@@ -1,6 +1,10 @@
 package com.jonesportfolio.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +46,7 @@ object PortfolioApi {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("Accept", "*/*")
+            addSupabaseApiKey(this, target)
         }
         try {
             val status = connection.responseCode
@@ -75,6 +80,7 @@ object PortfolioApi {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("Accept", "*/*")
+            addSupabaseApiKey(this, target)
         }
         try {
             val status = connection.responseCode
@@ -136,32 +142,104 @@ object PortfolioApi {
     suspend fun uploadFile(context: Context, uri: Uri, password: String): JSONObject =
         withContext(Dispatchers.IO) {
             val resolver = context.contentResolver
-            val boundary = "JonesPortfolio-${UUID.randomUUID()}"
             val filename = displayName(context, uri).replace("\"", "_").replace("\r", "_").replace("\n", "_")
-            val mimeType = resolver.getType(uri) ?: "application/octet-stream"
-            val connection = (URL("${BuildConfig.API_BASE_URL}/api/admin/files").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                doOutput = true
-                setChunkedStreamingMode(64 * 1024)
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("X-Admin-Password", password)
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
-
-            try {
-                DataOutputStream(connection.outputStream).use { output ->
-                    output.writeBytes("--$boundary\r\n")
-                    output.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"$filename\"\r\n")
-                    output.writeBytes("Content-Type: $mimeType\r\n\r\n")
-                    resolver.openInputStream(uri)?.use { input -> input.copyTo(output) }
-                        ?: throw IOException("The selected file could not be opened.")
-                    output.writeBytes("\r\n--$boundary--\r\n")
+            if (!BuildConfig.API_BASE_URL.contains(".supabase.co/functions/v1")) {
+                val boundary = "JonesPortfolio-${UUID.randomUUID()}"
+                val mimeType = resolver.getType(uri) ?: "application/octet-stream"
+                val connection = (URL("${BuildConfig.API_BASE_URL}/api/admin/files").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    doOutput = true
+                    setChunkedStreamingMode(64 * 1024)
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("X-Admin-Password", password)
+                    setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 }
-                readJsonResponse(connection)
+                try {
+                    DataOutputStream(connection.outputStream).use { output ->
+                        output.writeBytes("--$boundary\r\n")
+                        output.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"$filename\"\r\n")
+                        output.writeBytes("Content-Type: $mimeType\r\n\r\n")
+                        resolver.openInputStream(uri)?.use { input -> input.copyTo(output) }
+                            ?: throw IOException("The selected file could not be opened.")
+                        output.writeBytes("\r\n--$boundary--\r\n")
+                    }
+                    return@withContext readJsonResponse(connection)
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            val originalSize = fileInfo(context, uri).second
+            val extension = filename.substringAfterLast('.', "").lowercase()
+            val originalMimeType = resolver.getType(uri)?.lowercase()?.takeIf {
+                it in setOf("application/pdf", "image/jpeg", "image/png", "image/webp")
+            } ?: when (extension) {
+                "pdf" -> "application/pdf"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> throw IOException("Choose a PDF, JPG, PNG, or WebP file.")
+            }
+            if (originalSize <= 0L) throw IOException("The selected file size could not be determined.")
+            if (originalMimeType == "application/pdf" && originalSize > 10 * 1024 * 1024) {
+                throw IOException("PDFs must be no larger than 10 MB.")
+            }
+            val preparedImage = if (originalMimeType.startsWith("image/")) {
+                prepareImageFiles(context, uri, filename)
+            } else null
+            val mimeType = if (preparedImage != null) "image/webp" else originalMimeType
+            val uploadFilename = if (preparedImage != null) "${filename.substringBeforeLast('.', filename)}.webp" else filename
+            val mainFile = preparedImage?.first
+            val thumbnailFile = preparedImage?.second
+            val size = mainFile?.length() ?: originalSize
+            if (mainFile == null && size > 10 * 1024 * 1024) {
+                throw IOException("PDFs must be no larger than 10 MB.")
+            }
+            if (size > 25 * 1024 * 1024) {
+                mainFile?.delete()
+                thumbnailFile?.delete()
+                throw IOException("Images must be no larger than 25 MB.")
+            }
+            var fileId: String? = null
+            try {
+                val presign = request(
+                    "POST",
+                    "/api/admin/files/presign",
+                    JSONObject()
+                        .put("filename", uploadFilename)
+                        .put("mimeType", mimeType)
+                        .put("size", size)
+                        .apply { if (thumbnailFile != null) put("thumbnailSize", thumbnailFile.length()) },
+                    password
+                )
+                val file = presign.getJSONObject("file")
+                val uploadedFileId = file.getString("id")
+                fileId = uploadedFileId
+                val uploadHeaders = presign.getJSONObject("headers")
+                postSignedFile(
+                    context, uri, mainFile, presign.getString("uploadUrl"),
+                    presign.optString("method", "POST"), uploadHeaders, mimeType, size
+                )
+                if (thumbnailFile != null) {
+                    postSignedFile(
+                        context, uri, thumbnailFile, presign.getString("thumbnailUploadUrl"),
+                        "POST", uploadHeaders, "image/webp", thumbnailFile.length()
+                    )
+                }
+                request("POST", "/api/admin/files/$uploadedFileId/confirm", JSONObject(), password)
+            } catch (error: Exception) {
+                if (fileId != null) {
+                    try {
+                        request("DELETE", "/api/admin/files/$fileId", null, password)
+                    } catch (cleanupError: Exception) {
+                        throw IOException("${error.message ?: "File upload failed."} The pending upload could not be cleaned up: ${cleanupError.message}", error)
+                    }
+                }
+                throw error
             } finally {
-                connection.disconnect()
+                mainFile?.delete()
+                thumbnailFile?.delete()
             }
         }
 
@@ -198,6 +276,127 @@ object PortfolioApi {
         }
     }
 
+    private fun prepareImageFiles(context: Context, uri: Uri, filename: String): Pair<File, File> {
+        val sourceSize = fileInfo(context, uri).second
+        if (sourceSize <= 0L || sourceSize > 25 * 1024 * 1024) {
+            throw IOException("Images must be no larger than 25 MB.")
+        }
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: throw IOException("The selected image could not be opened.")
+        if (bounds.outWidth < 1 || bounds.outHeight < 1
+            || bounds.outWidth.toLong() * bounds.outHeight.toLong() > 40_000_000L) {
+            throw IOException("Images must be valid and no larger than 40 megapixels.")
+        }
+
+        var sampleSize = 1
+        while ((bounds.outWidth / sampleSize).toLong() * (bounds.outHeight / sampleSize) > 4_000_000L) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IOException("The selected image could not be decoded.")
+        var oriented = decoded
+        var main: Bitmap? = null
+        var thumbnail: Bitmap? = null
+        var mainFile: File? = null
+        var thumbnailFile: File? = null
+        try {
+            val orientation = resolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.setRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.setRotate(-90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            }
+            if (!matrix.isIdentity) {
+                oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            }
+            val mainBitmap = resizeBitmap(oriented, 1600, 1600)
+            main = mainBitmap
+            val thumbnailBitmap = resizeBitmap(oriented, 480, 320)
+            thumbnail = thumbnailBitmap
+            val mainOutputFile = File.createTempFile("portfolio-main-", ".webp", context.cacheDir)
+            mainFile = mainOutputFile
+            val thumbnailOutputFile = File.createTempFile("portfolio-preview-", ".webp", context.cacheDir)
+            thumbnailFile = thumbnailOutputFile
+            if (!mainOutputFile.outputStream().use { mainBitmap.compress(Bitmap.CompressFormat.WEBP, 84, it) }
+                || !thumbnailOutputFile.outputStream().use { thumbnailBitmap.compress(Bitmap.CompressFormat.WEBP, 72, it) }) {
+                throw IOException("The image could not be converted to WebP.")
+            }
+            if (mainOutputFile.length() > 25 * 1024 * 1024 || thumbnailOutputFile.length() > 5 * 1024 * 1024) {
+                throw IOException("The converted image exceeds the upload size limit.")
+            }
+            return mainOutputFile to thumbnailOutputFile
+        } catch (error: Exception) {
+            mainFile?.delete()
+            thumbnailFile?.delete()
+            throw error
+        } finally {
+            main?.recycle()
+            thumbnail?.recycle()
+            if (oriented !== decoded) oriented.recycle()
+            decoded.recycle()
+        }
+    }
+
+    private fun resizeBitmap(source: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+        val scale = minOf(1f, maxWidth.toFloat() / source.width, maxHeight.toFloat() / source.height)
+        val width = maxOf(1, (source.width * scale).toInt())
+        val height = maxOf(1, (source.height * scale).toInt())
+        val resized = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(resized)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(source, null, android.graphics.Rect(0, 0, width, height), paint)
+        return resized
+    }
+
+    private fun postSignedFile(
+        context: Context,
+        uri: Uri,
+        localFile: File?,
+        uploadUrl: String,
+        method: String,
+        headers: JSONObject,
+        mimeType: String,
+        size: Long
+    ) {
+        val connection = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            doOutput = true
+            setFixedLengthStreamingMode(size)
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", headers.optString("Content-Type", mimeType))
+            if (headers.has("x-upsert")) setRequestProperty("x-upsert", headers.getString("x-upsert"))
+            if (headers.has("apikey")) setRequestProperty("apikey", headers.getString("apikey"))
+        }
+        try {
+            connection.outputStream.use { output ->
+                val input = localFile?.inputStream() ?: context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("The selected file could not be opened.")
+                input.use { it.copyTo(output) }
+            }
+            readJsonResponse(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     fun fileInfo(context: Context, uri: Uri): Pair<String, Long> {
         val resolver = context.contentResolver
         var name = "upload"
@@ -221,6 +420,7 @@ object PortfolioApi {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("Accept", "application/json")
+            addSupabaseApiKey(this, target)
             if (password != null) setRequestProperty("X-Admin-Password", password)
             if (body != null) {
                 doOutput = true
@@ -304,6 +504,15 @@ object PortfolioApi {
                 } catch (_: Exception) {
                 }
             }
+        }
+    }
+
+    private fun addSupabaseApiKey(connection: HttpURLConnection, target: String) {
+        val apiHost = URL(BuildConfig.API_BASE_URL).host
+        val targetHost = URL(target).host
+        if (apiHost.endsWith(".supabase.co") && targetHost == apiHost
+            && BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) {
+            connection.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
         }
     }
 

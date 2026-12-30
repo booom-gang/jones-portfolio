@@ -3,6 +3,10 @@ const apiBaseUrl = (
   import.meta.env.VITE_API_BASE_URL
   || (import.meta.env.DEV ? "" : "https://executive-va-portfolio.onrender.com")
 ).replace(/\/+$/, "");
+export const isSupabaseBackend = apiBaseUrl.includes(".supabase.co/functions/v1");
+export const apiHeaders = isSupabaseBackend && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  ? { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY }
+  : {};
 
 export function apiUrl(path) {
   if (/^https?:\/\//i.test(path)) return path;
@@ -46,7 +50,11 @@ export function writeCachedContent(content) {
 }
 
 export async function fetchPublicContent() {
-  const response = await fetch(apiUrl("/api/content"), { cache: "no-store", credentials: "omit", headers: { Accept: "application/json" } });
+  const response = await fetch(apiUrl("/api/content"), {
+    cache: "no-store",
+    credentials: "omit",
+    headers: { Accept: "application/json", ...apiHeaders }
+  });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || "Portfolio content could not be loaded.");
   if (!payload.settings || !Array.isArray(payload.services) || !Array.isArray(payload.projects) || !Array.isArray(payload.testimonials)) {
@@ -66,6 +74,7 @@ export async function apiRequest(url, options = {}) {
       headers: {
         ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         Accept: "application/json",
+        ...apiHeaders,
         ...options.headers
       }
     });

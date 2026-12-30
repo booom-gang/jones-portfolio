@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { siCalendly, siGoogle, siWhatsapp } from "simple-icons";
-import { apiRequest, apiUrl, fetchPublicContent, jsonOptions, projectWithUrls, readCachedContent, writeCachedContent } from "./api.js";
+import { apiHeaders, apiRequest, apiUrl, fetchPublicContent, isSupabaseBackend, jsonOptions, projectWithUrls, readCachedContent, writeCachedContent } from "./api.js";
 
 const publicAsset = (path) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
 const iconPaths = {
@@ -56,6 +56,47 @@ function getDisplayedTools(tools) {
     seen.add(name);
     return true;
   });
+}
+
+async function prepareImageUpload(file) {
+  if (file.size > 25 * 1024 * 1024) throw new Error("Images must be no larger than 25 MB.");
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error("The image could not be decoded. Use a valid JPG, PNG, or WebP image.");
+  }
+  if (bitmap.width * bitmap.height > 40_000_000) {
+    bitmap.close();
+    throw new Error("Images must be no larger than 40 megapixels.");
+  }
+
+  async function encode(width, height, quality) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The image could not be prepared for upload.");
+    context.drawImage(bitmap, 0, 0, width, height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+    if (!blob || blob.type !== "image/webp") throw new Error("The image could not be converted to WebP.");
+    return blob;
+  }
+
+  try {
+    const mainScale = Math.min(1, 1600 / bitmap.width, 1600 / bitmap.height);
+    const thumbnailScale = Math.min(1, 480 / bitmap.width, 320 / bitmap.height);
+    const [main, thumbnail] = await Promise.all([
+      encode(Math.max(1, Math.round(bitmap.width * mainScale)), Math.max(1, Math.round(bitmap.height * mainScale)), 0.84),
+      encode(Math.max(1, Math.round(bitmap.width * thumbnailScale)), Math.max(1, Math.round(bitmap.height * thumbnailScale)), 0.72)
+    ]);
+    return {
+      file: new File([main], `${file.name.replace(/\.[^.]+$/, "")}.webp`, { type: "image/webp", lastModified: file.lastModified }),
+      thumbnail
+    };
+  } finally {
+    bitmap.close();
+  }
 }
 
 function Icon({ name }) {
@@ -600,7 +641,7 @@ function ProjectCard({
       ? "Ready to publish. Visitors cannot see it yet."
       : "Draft only. Upload both a PDF and thumbnail, then publish it.";
   const pageSize = project.fileSize
-    ? `${project.pageCount} ${project.pageCount === 1 ? "page" : "pages"} · ${(project.fileSize / (1024 * 1024)).toFixed(2)} MB`
+    ? `${project.pageCount ? `${project.pageCount} ${project.pageCount === 1 ? "page" : "pages"} · ` : ""}${(project.fileSize / (1024 * 1024)).toFixed(2)} MB`
     : "";
   return (
     <article className={`project-card${compact ? " project-card-compact" : ""}${editing ? " project-card-editing" : ""}`} data-reveal>
@@ -1090,7 +1131,7 @@ export default function App() {
     try {
       response = await fetch(apiUrl(`/api/admin/files/${fileId}/content${query}`), {
         credentials: "omit",
-        headers: { "X-Admin-Password": password }
+        headers: { ...apiHeaders, "X-Admin-Password": password }
       });
     } catch (error) {
       if (error instanceof TypeError) {
@@ -1303,10 +1344,62 @@ export default function App() {
   }
 
   async function uploadAdminFile(file) {
-    const form = new FormData();
-    form.append("file", file);
-    const result = await adminRequest("/api/admin/files", { method: "POST", body: form });
-    return result.file;
+    if (!isSupabaseBackend) {
+      const form = new FormData();
+      form.append("file", file);
+      const result = await adminRequest("/api/admin/files", { method: "POST", body: form });
+      return result.file;
+    }
+    const mimeTypes = {
+      pdf: "application/pdf",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      webp: "image/webp"
+    };
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    let mimeType = ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)
+      ? file.type
+      : mimeTypes[extension];
+    if (!mimeType) throw new Error("Choose a PDF, JPG, PNG, or WebP file.");
+    if (mimeType === "application/pdf" && file.size > 10 * 1024 * 1024) {
+      throw new Error("PDFs must be no larger than 10 MB.");
+    }
+    let fileToUpload = file;
+    let thumbnail = null;
+    if (mimeType.startsWith("image/")) {
+      const prepared = await prepareImageUpload(file);
+      fileToUpload = prepared.file;
+      thumbnail = prepared.thumbnail;
+      mimeType = "image/webp";
+    }
+    const details = await adminRequest("/api/admin/files/presign", jsonOptions("POST", {
+      filename: file.name,
+      mimeType,
+      size: fileToUpload.size,
+      ...(thumbnail ? { thumbnailSize: thumbnail.size } : {})
+    }));
+    try {
+      const upload = await fetch(details.uploadUrl, {
+        method: "POST",
+        headers: details.headers,
+        body: fileToUpload
+      });
+      if (!upload.ok) throw new Error("The file could not be uploaded to storage.");
+      if (thumbnail) {
+        const thumbnailUpload = await fetch(details.thumbnailUploadUrl, {
+          method: "POST",
+          headers: details.headers,
+          body: thumbnail
+        });
+        if (!thumbnailUpload.ok) throw new Error("The image preview could not be uploaded to storage.");
+      }
+      const result = await adminRequest(`/api/admin/files/${details.file.id}/confirm`, { method: "POST" });
+      return result.file;
+    } catch (error) {
+      await removePendingFiles([details.file.id]);
+      throw error;
+    }
   }
 
   async function removePendingFiles(ids) {

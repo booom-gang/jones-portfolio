@@ -16,6 +16,9 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      VITE_API_BASE_URL: ${{ vars.PORTFOLIO_API_BASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -69,14 +72,35 @@ jobs:
           echo "::error::Render did not report commit $PUSH_SHA as healthy within 20 minutes."
           exit 1
 
+  deploy-supabase:
+    needs:
+      - verify
+    if: ${{ vars.SUPABASE_API_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy API Edge Function
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy api --project-ref daezzckilpluusbyjzbc
+
   publish-android:
     needs:
       - verify
       - deploy-render
+      - deploy-supabase
     if: >-
       always() &&
       needs.verify.result == 'success' &&
-      (needs.deploy-render.result == 'success' || needs.deploy-render.result == 'skipped')
+      (needs.deploy-render.result == 'success' || needs.deploy-render.result == 'skipped') &&
+      (needs.deploy-supabase.result == 'success' || needs.deploy-supabase.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository history
@@ -108,9 +132,15 @@ jobs:
 
       - name: Auto-bump version and build debug APK
         env:
-          API_URL: https://executive-va-portfolio.onrender.com
+          API_URL: ${{ vars.PORTFOLIO_API_BASE_URL || 'https://executive-va-portfolio.onrender.com' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          published="$(curl --silent "$API_URL/api/app-version" || true)"
+          API_URL="${API_URL%/}"
+          API_KEY_HEADER=()
+          if [[ "$API_URL" == *".supabase.co/functions/v1" && -n "$SUPABASE_PUBLISHABLE_KEY" ]]; then
+            API_KEY_HEADER=(--header "apikey: $SUPABASE_PUBLISHABLE_KEY")
+          fi
+          published="$(curl --silent "${API_KEY_HEADER[@]}" "$API_URL/api/app-version" || true)"
           published_code="$(printf '%s' "$published" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("versionCode",0))' 2>/dev/null || echo 0)"
           
           local_code="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*$/\1/p' android/app/build.gradle.kts | head -n 1)"
@@ -128,12 +158,16 @@ jobs:
           sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"$next_name\"/" android/app/build.gradle.kts
 
           cd android
-          bash ./gradlew --no-daemon :app:assembleDebug
+          bash ./gradlew --no-daemon \
+            -PportfolioApiBaseUrl="$API_URL" \
+            -PsupabasePublishableKey="$SUPABASE_PUBLISHABLE_KEY" \
+            :app:assembleDebug
 
       - name: Publish APK update to server
         env:
           BEFORE_SHA: ${{ github.event.before }}
-          API_URL: https://executive-va-portfolio.onrender.com
+          API_URL: ${{ vars.PORTFOLIO_API_BASE_URL || 'https://executive-va-portfolio.onrender.com' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           ADMIN_PASSWORD: ${{ secrets.PORTFOLIO_ADMIN_PASSWORD }}
           APK_PATH: android/app/build/outputs/apk/debug/app-debug.apk
         run: |
@@ -146,15 +180,46 @@ jobs:
           current_name="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*$/\1/p' android/app/build.gradle.kts | head -n 1)"
 
           release_notes="$(git log -1 --format=%B "$GITHUB_SHA" | python3 -c 'import sys; print(sys.stdin.read()[:2000], end="")')"
-          curl --fail --silent --show-error \
-            --request POST \
-            --header "X-Admin-Password: $ADMIN_PASSWORD" \
-            --form-string "versionCode=$current_code" \
-            --form-string "versionName=$current_name" \
-            --form-string "releaseNotes=$release_notes" \
-            --form-string "forceUpdate=false" \
-            --form "apk=@$APK_PATH;type=application/vnd.android.package-archive" \
-            "$API_URL/api/admin/app-updates"
+          API_URL="${API_URL%/}"
+          API_KEY_HEADER=()
+          if [[ "$API_URL" == *".supabase.co/functions/v1" && -n "$SUPABASE_PUBLISHABLE_KEY" ]]; then
+            API_KEY_HEADER=(--header "apikey: $SUPABASE_PUBLISHABLE_KEY")
+          fi
+          if [[ "$API_URL" == *".supabase.co/functions/v1" ]]; then
+            apk_size="$(stat -c%s "$APK_PATH")"
+            presign_response="$(curl --fail --silent --show-error \
+              --request POST \
+              "${API_KEY_HEADER[@]}" \
+              --header "X-Admin-Password: $ADMIN_PASSWORD" \
+              --header "Content-Type: application/json" \
+              --data "{\"filename\":\"app-v${current_name}.apk\",\"size\":${apk_size}}" \
+              "$API_URL/api/admin/app-updates/presign")"
+            upload_url="$(printf '%s' "$presign_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["uploadUrl"])')"
+            apk_file_id="$(printf '%s' "$presign_response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["file"]["id"])')"
+            curl --fail --silent --show-error \
+              --request PUT \
+              --header "Content-Type: application/vnd.android.package-archive" \
+              --upload-file "$APK_PATH" \
+              "$upload_url"
+            metadata_payload="$(VERSION_CODE="$current_code" VERSION_NAME="$current_name" RELEASE_NOTES="$release_notes" APK_FILE_ID="$apk_file_id" python3 -c 'import json,os; print(json.dumps({"versionCode":int(os.environ["VERSION_CODE"]),"versionName":os.environ["VERSION_NAME"],"releaseNotes":os.environ["RELEASE_NOTES"],"forceUpdate":False,"apkFileId":os.environ["APK_FILE_ID"]}))')"
+            curl --fail --silent --show-error \
+              --request POST \
+              "${API_KEY_HEADER[@]}" \
+              --header "X-Admin-Password: $ADMIN_PASSWORD" \
+              --header "Content-Type: application/json" \
+              --data "$metadata_payload" \
+              "$API_URL/api/admin/app-updates"
+          else
+            curl --fail --silent --show-error \
+              --request POST \
+              --header "X-Admin-Password: $ADMIN_PASSWORD" \
+              --form-string "versionCode=$current_code" \
+              --form-string "versionName=$current_name" \
+              --form-string "releaseNotes=$release_notes" \
+              --form-string "forceUpdate=false" \
+              --form "apk=@$APK_PATH;type=application/vnd.android.package-archive" \
+              "$API_URL/api/admin/app-updates"
+          fi
 
       - name: Publish APK as a GitHub Release asset
         env:

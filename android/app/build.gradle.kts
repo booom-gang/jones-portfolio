@@ -4,6 +4,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val portfolioApiBaseUrl = providers.gradleProperty("portfolioApiBaseUrl")
+    .orElse("https://executive-va-portfolio.onrender.com")
+    .get()
+    .trimEnd('/')
+val supabasePublishableKey = providers.gradleProperty("supabasePublishableKey").orElse("").get()
+
 android {
     namespace = "com.jonesportfolio.app"
     compileSdk = 35
@@ -14,7 +20,8 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "1.2.0"
-        buildConfigField("String", "API_BASE_URL", "\"https://executive-va-portfolio.onrender.com\"")
+        buildConfigField("String", "API_BASE_URL", "\"$portfolioApiBaseUrl\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
     }
 
     buildFeatures {
